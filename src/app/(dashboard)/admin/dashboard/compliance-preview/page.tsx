@@ -20,9 +20,11 @@ type DemoObligation = {
   reason?: string;
 };
 
-// Fixed sample date and mock obligation ledger make the demo reproducible and standalone.
+// Fixed sample date/time and mock obligation ledger make the demo reproducible and standalone.
 // A single row is one expected occurrence, even when both assignmentId and runId are present.
 const today = "2026-12-04";
+const mockNow = new Date(`${today}T12:00:00`);
+const endOfToday = new Date(`${today}T23:59:59.999`);
 const initialObligations: DemoObligation[] = [
   { id: "o1", checklist: "CNC Shift Handover", machine: "MAKA CR 27", workCentre: "CNC", frequency: "Every shift", period: "2026-12-04-shift-1", due: "2026-12-04T08:00:00", completed: "2026-12-04T07:42:00", runId: "run-101", assignmentId: "assign-101", shift: "Day shift", resolved: false },
   { id: "o2", checklist: "CNC Shift Handover", machine: "MAKA CR 27", workCentre: "CNC", frequency: "Every shift", period: "2026-12-04-shift-2", due: "2026-12-04T16:00:00", completed: null, runId: null, assignmentId: null, shift: "Late shift", resolved: false },
@@ -55,7 +57,7 @@ function stateOf(item: DemoObligation) {
   if (item.completed) return new Date(item.completed).getTime() <= new Date(item.due).getTime()
     ? { label: "Completed on time", ...colors.green }
     : { label: "Completed late", ...colors.amber };
-  if (new Date(item.due).getTime() < new Date(`${today}T23:59:59`).getTime()) return { label: "Overdue", ...colors.red };
+  if (new Date(item.due).getTime() < mockNow.getTime()) return { label: "Overdue", ...colors.red };
   return { label: "Outstanding", ...colors.amber };
 }
 function displayDate(value: string) {
@@ -81,17 +83,19 @@ export default function CompliancePreviewPage() {
   }), [obligations, workCentre, machine, checklist, from, to]);
 
   // One obligation is one expected occurrence. Assignment and run IDs are references on that row,
-  // never separate counted records. Excluded/resolved rows remain in the history table and denominator audit trail.
+  // never separate counted records. Excluded/resolved rows remain in the history table.
   const dueToday = filtered.filter((item) => item.due.slice(0, 10) === today && !item.resolved);
   const completedToday = dueToday.filter((item) => item.completed?.slice(0, 10) === today);
   const onTimeToday = dueToday.filter((item) => item.completed?.slice(0, 10) === today && completedOnTime(item));
-  const outstanding = filtered.filter((item) => !item.completed && !item.resolved && new Date(item.due).getTime() >= new Date(`${today}T00:00:00`).getTime());
+  const outstanding = filtered.filter((item) => !item.completed && !item.resolved
+    && new Date(item.due).getTime() >= mockNow.getTime()
+    && new Date(item.due).getTime() <= endOfToday.getTime());
   const overdue = filtered.filter((item) => stateOf(item).label === "Overdue");
   const dailyPct = dueToday.length ? Math.round(onTimeToday.length / dueToday.length * 100) : 0;
   const weekStart = "2026-11-30";
   const weekExpected = filtered.filter((item) => item.due.slice(0, 10) >= weekStart && item.due.slice(0, 10) <= today && !item.resolved);
   const weeklyPct = weekExpected.length ? Math.round(weekExpected.filter((item) => item.completed && completedOnTime(item)).length / weekExpected.length * 100) : 0;
-  const upcoming = filtered.filter((item) => item.due.slice(0, 10) > today && !item.completed && !item.resolved).sort((a, b) => a.due.localeCompare(b.due));
+  const upcoming = filtered.filter((item) => new Date(item.due).getTime() > endOfToday.getTime() && !item.completed && !item.resolved).sort((a, b) => a.due.localeCompare(b.due));
   const trend = [
     { day: "Mon", due: 6, onTime: 5, late: 1 }, { day: "Tue", due: 7, onTime: 6, late: 0 },
     { day: "Wed", due: 5, onTime: 4, late: 1 }, { day: "Thu", due: 8, onTime: 5, late: 1 },
@@ -139,7 +143,7 @@ export default function CompliancePreviewPage() {
     <section style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
       {metric("Checks due today", dueToday.length, colors.amber, "Expected occurrences for today", Clock3)}
       {metric("Completed today", completedToday.length, colors.green, `${onTimeToday.length} completed on time`, CheckCircle2)}
-      {metric("Outstanding", outstanding.length, colors.amber, "Not completed and not yet overdue", Clock3)}
+      {metric("Outstanding", outstanding.length, colors.amber, "Due today, not yet overdue", Clock3)}
       {metric("Overdue outstanding", overdue.length, colors.red, "Stays visible until completed or resolved", AlertTriangle)}
       {metric("Daily on-time compliance", `${dailyPct}%`, dailyPct === 100 ? colors.green : colors.amber, `${onTimeToday.length} of ${dueToday.length} expected today`, ClipboardCheck)}
       {metric("Weekly on-time compliance", `${weeklyPct}%`, colors.green, "On-time checks / all checks expected this week", CalendarDays)}
@@ -148,7 +152,7 @@ export default function CompliancePreviewPage() {
       <h2 style={{ margin: "0 0 5px", fontSize: 17 }}>Weekly completion trend</h2><p style={{ color: "#64748b", fontSize: 12, margin: "0 0 15px" }}>Illustrative sample counts · green = on time, amber = completed late, pale bar = expected</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(35px, 1fr))", gap: 12, alignItems: "end", height: 155 }}>{trend.map((item) => <div key={item.day} style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "end", gap: 5 }}><div title={`${item.onTime} on time, ${item.late} late of ${item.due} due`} style={{ width: "min(42px, 80%)", height: `${Math.max(14, item.due * 15)}px`, maxHeight: 115, background: "#e2e8f0", borderRadius: "7px 7px 3px 3px", display: "flex", alignItems: "end", overflow: "hidden" }}><div style={{ height: `${item.onTime / item.due * 100}%`, width: "100%", background: colors.green.dot, position: "relative" }}><div style={{ position: "absolute", height: `${item.late / item.due * 100}%`, bottom: 0, width: "100%", background: colors.amber.dot }} /></div></div><span style={{ fontSize: 11, color: "#64748b" }}>{item.day}</span></div>)}</div>
     </section>
-    <section style={{ ...card, marginBottom: 16 }}><h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Outstanding and overdue checks <span style={{ fontSize: 12, color: "#64748b", fontWeight: 500 }}>({overdue.length} overdue)</span></h2><p style={{ color: "#64748b", fontSize: 12, margin: "0 0 8px" }}>Use “Resolve / exclude” to demonstrate an authorised reasoned action; it remains in mock history.</p><div style={{ overflowX: "auto" }}>{table(filtered.filter((item) => !item.completed && !item.resolved && item.due.slice(0, 10) <= to), true)}</div></section>
+    <section style={{ ...card, marginBottom: 16 }}><h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Outstanding and overdue checks <span style={{ fontSize: 12, color: "#64748b", fontWeight: 500 }}>({overdue.length} overdue)</span></h2><p style={{ color: "#64748b", fontSize: 12, margin: "0 0 8px" }}>Use “Resolve / exclude” to demonstrate an authorised reasoned action; it remains in mock history.</p><div style={{ overflowX: "auto" }}>{table(filtered.filter((item) => !item.completed && !item.resolved && new Date(item.due).getTime() <= endOfToday.getTime()), true)}</div></section>
     <section style={{ ...card, marginBottom: 16 }}><h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Upcoming checks</h2><div style={{ overflowX: "auto" }}>{table(upcoming)}</div></section>
     <section style={card}><h2 style={{ fontSize: 17, margin: "0 0 8px" }}>Expected-check history</h2><p style={{ color: "#64748b", fontSize: 12, margin: "0 0 8px" }}>Late completions and formally resolved/excluded checks remain represented rather than disappearing from history.</p><div style={{ overflowX: "auto" }}>{table(filtered.slice().sort((a, b) => b.due.localeCompare(a.due)))}</div></section>
   </main>;
