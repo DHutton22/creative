@@ -101,8 +101,7 @@ CREATE TRIGGER guard_checklist_template_folder_assignment_update
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_checklist_template_folder_assignment();
 
--- Prevent self and descendant relationships. Advisory locking is omitted: the
--- recursive check is transactional and a table or row-level lock is unnecessary.
+
 CREATE OR REPLACE FUNCTION public.prevent_checklist_folder_cycle()
 RETURNS TRIGGER
 LANGUAGE plpgsql
