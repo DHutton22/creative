@@ -1,7 +1,18 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
+const MOCK_PREVIEW_PATHS = new Set([
+  "/admin/templates/folders-preview",
+  "/admin/dashboard/compliance-preview",
+]);
+
 export async function middleware(request: NextRequest) {
+  // The mock previews are deliberately unauthenticated and self-contained.
+  // Keep this bypass exact so all other routes retain normal auth handling.
+  if (MOCK_PREVIEW_PATHS.has(request.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
+
   return await updateSession(request);
 }
 
@@ -17,5 +28,3 @@ export const config = {
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
-
-

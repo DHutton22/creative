@@ -1,21 +1,30 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 
-// Create admin client with service role key for user management
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
+// Create the privileged client only while handling a request. Keeping this
+// lazy lets Next.js collect route data during builds without database secrets.
+function getSupabaseAdmin() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) return null;
+
+  return createClient(supabaseUrl, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
-  }
-);
+  });
+}
 
 // GET - List all users
 export async function GET() {
   try {
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "User management is not configured" }, { status: 503 });
+    }
+
     // Get all users from public.users table (includes profile data)
     const { data: profiles, error: profileError } = await supabaseAdmin
       .from("users")
@@ -54,8 +63,13 @@ export async function GET() {
 // POST - Create new user
 export async function POST(request: NextRequest) {
   try {
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "User management is not configured" }, { status: 503 });
+    }
+
     const body = await request.json();
-    const { email, password, name, role, department, username, isInternalUser } = body;
+    const { email, password, name, role, department, username } = body;
 
     if (!email || !password || !name) {
       return NextResponse.json(
@@ -107,10 +121,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: profileError.message }, { status: 500 });
     }
 
-    const loginInfo = isInternal 
-      ? `Username: ${username}`
-      : `Email: ${email}`;
-
     return NextResponse.json({
       user: {
         id: authData.user.id,
@@ -137,6 +147,11 @@ export async function POST(request: NextRequest) {
 // PATCH - Update user
 export async function PATCH(request: NextRequest) {
   try {
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "User management is not configured" }, { status: 503 });
+    }
+
     const body = await request.json();
     const { id, name, role, department, password } = body;
 
@@ -182,6 +197,11 @@ export async function PATCH(request: NextRequest) {
 // DELETE - Delete user
 export async function DELETE(request: NextRequest) {
   try {
+    const supabaseAdmin = getSupabaseAdmin();
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "User management is not configured" }, { status: 503 });
+    }
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
 
@@ -203,7 +223,3 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Failed to delete user" }, { status: 500 });
   }
 }
-
-
-
-

@@ -24,17 +24,17 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-// Get client once outside component to ensure stability
-const supabase = createClient();
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  // Create the browser client only when the authenticated provider is mounted.
+  // This keeps mock-only pages from initializing Supabase through a module import.
+  const [supabase] = useState(() => createClient());
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  
+
   // Track the current user ID to prevent race conditions
   const currentUserIdRef = useRef<string | null>(null);
-  
+
   // Impersonation state
   const [isImpersonating, setIsImpersonating] = useState(false);
   const [originalUser, setOriginalUser] = useState<User | null>(null);
@@ -103,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         currentUserIdRef.current = profile.id;
       }
     }
-  }, [fetchUserProfile]);
+  }, [fetchUserProfile, supabase]);
 
   useEffect(() => {
     let mounted = true;
@@ -121,9 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.log("[Auth] Initializing - asking server who I am via /api/me...");
 
         // Always ask the server. The browser-side getSession() can fail to read
-        // the cookie (older @supabase/ssr versions, large cookies that get
-        // chunked, browser extensions, etc.) - the server-side cookie reader
-        // is reliable.
+        // the cookie, while the server-side cookie reader remains reliable.
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 5000);
         let serverProfile: User | null = null;
@@ -158,18 +156,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           currentUserIdRef.current = null;
         }
 
-        // Release the UI as soon as we know who the user is. The supabase
-        // session below is loaded in the background - previously it was awaited
-        // here, and because the browser client's getSession() can hang on its
-        // auth lock, that await blocked releasing the UI until the 8s ceiling
-        // on every page load. It must never gate the loading state.
+        // Release the UI as soon as we know who the user is.
         if (mounted) {
           clearTimeout(loadingCeiling);
           setIsLoading(false);
         }
 
-        // Independently load the supabase session (for token-refresh tracking
-        // and the .session field consumers expect), without blocking the UI.
+        // Independently load the Supabase session for token-refresh tracking.
         void supabase.auth
           .getSession()
           .then(({ data: { session } }) => {
@@ -192,9 +185,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, newSession) => {
         if (!mounted) return;
-        
+
         console.log("[Auth] Auth state changed:", event, newSession?.user?.email);
-        
+
         if (event === "SIGNED_OUT") {
           console.log("[Auth] User signed out, clearing state");
           setUser(null);
@@ -203,21 +196,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Update session
         setSession(newSession);
 
-        // Only fetch profile if we have a session with a user
         if (newSession?.user) {
-          // Check if this is actually a different user
           const newUserId = newSession.user.id;
-          
-          // Always fetch on SIGNED_IN, otherwise only if user changed or TOKEN_REFRESHED
           if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || currentUserIdRef.current !== newUserId) {
             console.log("[Auth] Fetching profile for event:", event);
             const profile = await fetchUserProfile(newSession.user);
-            
+
             if (mounted && profile) {
-              // Double-check we're still dealing with the same user
               const { data: { session: currentSession } } = await supabase.auth.getSession();
               if (currentSession?.user?.id === profile.id) {
                 console.log("[Auth] Setting user profile:", profile.name, profile.role);
@@ -229,8 +216,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } else if (event !== "TOKEN_REFRESHED") {
-          // Only clear user if this isn't just a token refresh event
-          // Token refresh can sometimes fire with null session temporarily
           console.log("[Auth] No user in session for event:", event);
           setUser(null);
           currentUserIdRef.current = null;
@@ -243,13 +228,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(loadingCeiling);
       subscription.unsubscribe();
     };
-  }, [fetchUserProfile]);
+  }, [fetchUserProfile, supabase]);
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     return { error };
   };
 
@@ -287,9 +269,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return roleArray.includes(checkUser.role);
   }, [user, isImpersonating, impersonatedUser]);
 
-  // Authentication is determined by having a resolved user profile (from the
-  // reliable server-side /api/me), not the browser session object, which is
-  // loaded in the background and may lag or fail to hydrate.
+  // Authentication is determined by having a resolved user profile from /api/me.
   const isAuthenticated = useMemo(() => !!user, [user]);
 
   // Impersonation functions
@@ -337,4 +317,3 @@ export function useAuth() {
   }
   return context;
 }
-

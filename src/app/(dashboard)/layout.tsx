@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
@@ -12,11 +13,11 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <div 
+      <div
         className="bg-mesh"
-        style={{ 
-          display: 'flex', 
-          minHeight: '100vh', 
+        style={{
+          display: 'flex',
+          minHeight: '100vh',
           background: 'var(--surface-secondary, #f8fafc)',
         }}
       >
@@ -37,20 +38,20 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
             className="mobile-overlay"
           />
         )}
-        
+
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        
+
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <Header onMenuClick={() => setSidebarOpen(true)} />
-          <main 
-            style={{ 
-              flex: 1, 
-              padding: '20px', 
+          <main
+            style={{
+              flex: 1,
+              padding: '20px',
               overflowY: 'auto',
-            }} 
+            }}
             className="md:p-6"
           >
-            <div 
+            <div
               style={{
                 animation: 'fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
               }}
@@ -69,6 +70,15 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
+  const isMockPreview =
+    pathname === "/admin/templates/folders-preview" ||
+    pathname === "/admin/dashboard/compliance-preview";
+
+  // These pages are self-contained mock interfaces. Do not mount the shared
+  // authenticated dashboard shell, which performs Supabase/API work.
+  if (isMockPreview) return <>{children}</>;
+
   return (
     <AuthProvider>
       <TourProvider>
