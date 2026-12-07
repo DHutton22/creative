@@ -118,7 +118,7 @@ BEGIN
   IF NEW.parent_id IS NULL THEN
     RETURN NEW;
   END IF;
-
+PERFORM pg_catalog.pg_advisory_xact_lock(20261207, 731904);
   IF NEW.id = NEW.parent_id THEN
     RAISE EXCEPTION 'A checklist folder cannot be its own parent'
       USING ERRCODE = '23514';
