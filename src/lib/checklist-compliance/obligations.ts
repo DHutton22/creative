@@ -100,3 +100,62 @@ export function completeObligation(
         : "completed_late"
   };
 }
+// Generate obligations according to the scheduling mode.
+// Previous-completion schedules must have only one open
+// obligation for each checklist and machine.
+
+export function generateScheduledObligations(
+  expectedChecks: ExpectedCheck[],
+  existingObligations: ChecklistObligation[],
+  mode: "fixed_schedule" | "previous_completion"
+): ChecklistObligation[] {
+
+  if (mode === "fixed_schedule") {
+    return generateObligations(
+      expectedChecks,
+      existingObligations
+    );
+  }
+
+  const result = generateObligations(
+    [],
+    existingObligations
+  );
+
+  for (const expected of expectedChecks) {
+
+    // Check whether this occurrence already exists.
+    const alreadyExists = result.some(
+      item => item.occurrenceKey === expected.occurrenceKey
+    );
+
+    if (alreadyExists) {
+      continue;
+    }
+
+    // Prevent another obligation being generated
+    // while an earlier one remains incomplete.
+    const hasOpenObligation = result.some(
+      item =>
+        item.templateId === expected.templateId &&
+        item.machineId === expected.machineId &&
+        item.status === "outstanding"
+    );
+
+    if (hasOpenObligation) {
+      continue;
+    }
+
+    result.push({
+      id: expected.occurrenceKey,
+      templateId: expected.templateId,
+      machineId: expected.machineId,
+      occurrenceKey: expected.occurrenceKey,
+      dueAt: expected.dueAt,
+      status: "outstanding",
+      completedAt: null
+    });
+  }
+
+  return result;
+}
