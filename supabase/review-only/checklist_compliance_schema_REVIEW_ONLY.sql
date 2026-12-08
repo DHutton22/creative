@@ -171,5 +171,13 @@ ALTER TABLE public.checklist_obligation_events ENABLE ROW LEVEL SECURITY;
 -- grants, RLS policies, verified role lookup (existing get_user_role helper),
 -- and trusted server-side transaction operations for generation, completion,
 -- exclusions and audit. Never allow arbitrary client updates to obligation status.
-
+-- SECURITY DESIGN - REVIEW ONLY
+-- Admin and supervisor: manage schedules and machine applicability.
+-- Admin and supervisor: approve downtime and exclusions.
+-- Quality and maintenance: read compliance information.
+-- Operators: complete assigned checklists through authorised workflows.
+-- Trusted server process: generate obligations and link completions.
+-- No direct client updates to obligation status or completion history.
+-- Audit all exclusions, resolutions and completion corrections.
+-- Validate RLS policies and SQL grants in an isolated database.
 ROLLBACK; -- Mandatory review guard; DO NOT EXECUTE this draft.
