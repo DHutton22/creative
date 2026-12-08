@@ -1,0 +1,46 @@
+name: Compliance Database Tests
+
+on:
+  workflow_dispatch:
+
+jobs:
+  database-test:
+    name: Test Isolated PostgreSQL
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: testuser
+          POSTGRES_PASSWORD: testpassword
+          POSTGRES_DB: checklist_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U testuser -d checklist_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Get repository code
+        uses: actions/checkout@v4
+
+      - name: Verify test database
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          psql -h localhost -U testuser -d checklist_test \
+            -v ON_ERROR_STOP=1 \
+            -c "SELECT current_database(), version();"
+
+      - name: Confirm review-only migration exists
+        run: |
+          test -f supabase/review-only/checklist_compliance_schema_REVIEW_ONLY.sql
+          echo "Review-only schema file found."
+
+      - name: Confirm migration remains review-only
+        run: |
+          grep -q "ROLLBACK;" supabase/review-only/checklist_compliance_schema_REVIEW_ONLY.sql
+          echo "Review-only marker confirmed."
