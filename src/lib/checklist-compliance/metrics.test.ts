@@ -1,7 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 
-import { calculateComplianceMetrics } from "./metrics";
+import {
+  calculateComplianceMetrics,
+  calculateDailyCompliance
+} from "./metrics";
 import type { ChecklistObligation } from "./obligations";
 
 function makeCheck(
@@ -93,4 +96,78 @@ test("Returns null when no checks are required", () => {
   assert.equal(result.required, 0);
   assert.equal(result.onTimeCompliance, null);
   assert.equal(result.overallCompletion, null);
+});
+test("Separates overdue checks from checks due later today", () => {
+  const now = new Date("2026-12-08T12:00:00Z");
+
+  const checks = [
+    makeCheck("overdue", "outstanding", "2026-12-08T09:00:00Z"),
+    makeCheck("later", "outstanding", "2026-12-08T16:00:00Z")
+  ];
+
+  const result = calculateDailyCompliance(checks, now);
+
+  assert.equal(result.dueToday, 2);
+  assert.equal(result.overdueToday, 1);
+  assert.equal(result.scheduledLaterToday, 1);
+});
+
+test("Counts yesterday's check completed today", () => {
+  const now = new Date("2026-12-08T12:00:00Z");
+
+  const check = makeCheck(
+    "completed-late",
+    "completed_late",
+    "2026-12-07T09:00:00Z"
+  );
+
+  check.completedAt = "2026-12-08T10:00:00Z";
+
+  const result = calculateDailyCompliance([check], now);
+
+  assert.equal(result.completedToday, 1);
+  assert.equal(result.dueToday, 0);
+});
+
+test("Keeps historical overdue checks visible", () => {
+  const now = new Date("2026-12-08T12:00:00Z");
+
+  const checks = [
+    makeCheck("missed-yesterday", "outstanding", "2026-12-07T09:00:00Z"),
+    makeCheck("missed-today", "outstanding", "2026-12-08T09:00:00Z")
+  ];
+
+  const result = calculateDailyCompliance(checks, now);
+
+  assert.equal(result.historicalOverdue, 1);
+  assert.equal(result.overdueToday, 1);
+});
+
+test("Excludes formally excluded checks from today's required total", () => {
+  const now = new Date("2026-12-08T12:00:00Z");
+
+  const checks = [
+    makeCheck("required", "outstanding", "2026-12-08T09:00:00Z"),
+    makeCheck("excluded", "excluded", "2026-12-08T10:00:00Z")
+  ];
+
+  const result = calculateDailyCompliance(checks, now);
+
+  assert.equal(result.dueToday, 1);
+  assert.equal(result.excludedToday, 1);
+});
+
+test("Uses London local date across midnight", () => {
+  const now = new Date("2026-07-01T23:30:00Z");
+
+  const check = makeCheck(
+    "london-today",
+    "outstanding",
+    "2026-07-01T23:15:00Z"
+  );
+
+  const result = calculateDailyCompliance([check], now);
+
+  assert.equal(result.dueToday, 1);
+  assert.equal(result.overdueToday, 1);
 });
