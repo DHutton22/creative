@@ -123,3 +123,69 @@ export function isOperatingDay(
 
   return operatingDays.includes(day);
 }
+// Calculate the next due date from the previous completion.
+// Fixed schedules use the original anchor and occurrence number.
+// Previous-completion schedules use the actual completion date.
+
+export function calculateScheduledDueDate(
+  frequency: ChecklistFrequency,
+  mode: ScheduleMode,
+  anchorDate: string,
+  occurrenceNumber: number,
+  previousCompletionDate?: string
+): string {
+
+  if (
+    !Number.isInteger(occurrenceNumber) ||
+    occurrenceNumber < 1
+  ) {
+    throw new Error("Occurrence number must be at least 1.");
+  }
+
+  if (frequency === "every_shift") {
+    throw new Error(
+      "Every-shift scheduling requires a configured shift calendar."
+    );
+  }
+
+  if (mode === "previous_completion") {
+    // First occurrence uses the configured anchor date.
+    if (occurrenceNumber === 1) {
+      return anchorDate;
+    }
+
+    // An incomplete check must not create another obligation.
+    if (!previousCompletionDate) {
+      throw new Error(
+        "Previous check must be completed before scheduling the next."
+      );
+    }
+
+    return calculateNextDueDate(
+      frequency,
+      previousCompletionDate
+    );
+  }
+
+  // Fixed schedules always calculate from the original anchor.
+  if (frequency === "daily" || frequency === "weekly") {
+    const interval = frequency === "daily" ? 1 : 7;
+
+    return addDays(
+      anchorDate,
+      (occurrenceNumber - 1) * interval
+    );
+  }
+
+  const months: Record<string, number> = {
+    monthly: 1,
+    quarterly: 3,
+    biannual: 6,
+    annual: 12
+  };
+
+  return addMonths(
+    anchorDate,
+    (occurrenceNumber - 1) * months[frequency]
+  );
+}
