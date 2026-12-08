@@ -1,0 +1,27 @@
+-- Creative Composites Machine Checklist System
+-- Compliance Database Test Baseline
+--
+-- TEST ENVIRONMENT ONLY
+-- DO NOT EXECUTE AGAINST PRODUCTION SUPABASE
+--
+-- Purpose:
+-- Recreate the existing application database structure
+-- inside an isolated GitHub Actions test environment.
+--
+-- Required existing tables:
+-- public.users
+-- public.machines
+-- public.work_centres
+-- public.checklist_templates
+-- public.checklist_runs
+-- public.checklist_assignments
+--
+-- Required dependencies:
+-- Supabase Auth schema and roles
+-- Existing custom enum types
+-- Existing foreign keys and constraints
+-- Existing database functions and RLS policies
+--
+-- No production records or credentials.
+--
+-- STATUS: INCOMPLETE - NOT READY FOR EXECUTION
