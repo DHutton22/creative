@@ -40,7 +40,7 @@ jobs:
             src/lib/checklist-compliance/metrics.ts \
             src/lib/checklist-compliance/metrics.test.ts\
             src/lib/checklist-compliance/shift-scheduling.ts \
-src/lib/checklist-compliance/shift-scheduling.test.ts
+            src/lib/checklist-compliance/shift-scheduling.test.ts
 
       - name: Run compliance tests
         run: node --test .test-build/*.test.js
