@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compile scheduling tests
+      - name: Compile compliance tests
         run: |
           npx tsc \
             --module commonjs \
@@ -34,7 +34,9 @@ jobs:
             --skipLibCheck \
             --outDir .test-build \
             src/lib/checklist-compliance/scheduling.ts \
-            src/lib/checklist-compliance/scheduling.test.ts
+            src/lib/checklist-compliance/scheduling.test.ts \
+            src/lib/checklist-compliance/obligations.ts \
+            src/lib/checklist-compliance/obligations.test.ts
 
-      - name: Run scheduling tests
-        run: node --test .test-build/scheduling.test.js
+      - name: Run compliance tests
+        run: node --test .test-build/*.test.js
