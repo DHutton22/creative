@@ -172,6 +172,23 @@ export default function AdminTemplatesPage() {
           </svg>
           New Template
         </Link>
+        <Link
+          href="/admin/templates/folders"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            padding: "10px 20px",
+            background: "#ffffff",
+            color: BRAND_BLUE,
+            border: `1px solid ${BRAND_BLUE}`,
+            borderRadius: "8px",
+            fontWeight: "600",
+            fontSize: "14px",
+            textDecoration: "none"
+          }}
+        >
+          📁 Manage Folders
+        </Link>
       </div>
 
       {/* Stats */}
