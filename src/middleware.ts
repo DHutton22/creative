@@ -4,6 +4,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 const MOCK_PREVIEW_PATHS = new Set([
   "/admin/templates/folders-preview",
   "/admin/dashboard/compliance-preview",
+  "/admin/dashboard/compliance-demo",
 ]);
 
 export async function middleware(request: NextRequest) {
