@@ -1,6 +1,9 @@
 name: Compliance Database Tests
 
 on:
+  push:
+    branches:
+      - development
   workflow_dispatch:
 
 jobs:
