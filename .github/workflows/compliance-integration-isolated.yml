@@ -1,0 +1,40 @@
+name: Compliance Integration - Isolated
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'supabase/tests/compliance-*.sql'
+      - '.github/workflows/compliance-integration-isolated.yml'
+  workflow_dispatch:
+
+jobs:
+  isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start a completely separate local Supabase stack
+        run: |
+          mkdir -p /tmp/creative-compliance-isolated/supabase
+          cp supabase/config.toml /tmp/creative-compliance-isolated/supabase/config.toml
+          cd /tmp/creative-compliance-isolated
+          supabase start
+      - name: Run isolated SQL constraint tests
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -e
+          export PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGDATABASE=postgres
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-baseline-test-only.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-test-schema.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-integration-tests.sql
+      - name: Stop local Supabase
+        if: always()
+        run: |
+          cd /tmp/creative-compliance-isolated
+          supabase stop || true
