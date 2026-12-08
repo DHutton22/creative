@@ -42,8 +42,18 @@ jobs:
         run: |
           test -f supabase/review-only/checklist_compliance_schema_REVIEW_ONLY.sql
           echo "Review-only schema file found."
-
-      - name: Confirm migration remains review-only
+           - name: Confirm migration remains review-only
         run: |
           grep -q "ROLLBACK;" supabase/review-only/checklist_compliance_schema_REVIEW_ONLY.sql
           echo "Review-only marker confirmed."
+
+      - name: Check PostgreSQL capabilities
+        env:
+          PGPASSWORD: testpassword
+        run: |
+          psql -h localhost -U testuser -d checklist_test \
+            -v ON_ERROR_STOP=1 \
+            -c "SELECT current_setting('server_version') AS postgres_version, to_regprocedure('pg_catalog.gen_random_uuid()') AS uuid_function, to_regtype('pg_catalog.daterange') AS date_range_type;"
+
+
+    
