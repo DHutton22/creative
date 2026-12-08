@@ -36,7 +36,9 @@ jobs:
             src/lib/checklist-compliance/scheduling.ts \
             src/lib/checklist-compliance/scheduling.test.ts \
             src/lib/checklist-compliance/obligations.ts \
-            src/lib/checklist-compliance/obligations.test.ts
+            src/lib/checklist-compliance/obligations.test.ts \
+            src/lib/checklist-compliance/metrics.ts \
+            src/lib/checklist-compliance/metrics.test.ts
 
       - name: Run compliance tests
         run: node --test .test-build/*.test.js
