@@ -1,0 +1,19 @@
+# Machine Checklist System
+# Isolated development/testing configuration
+
+project_id = "creative-checklist-tests"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+major_version = 17
+
+[studio]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
