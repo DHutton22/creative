@@ -38,6 +38,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-role-tests-test-only.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-e2e-test-only.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-completion-rpc-test-only.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/compliance-restricted-rpc-test-only.sql
       - name: Stop local Supabase
         if: always()
         run: |
