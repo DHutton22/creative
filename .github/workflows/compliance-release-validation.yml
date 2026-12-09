@@ -58,7 +58,20 @@ jobs:
       - name: Prepare isolated database
         run: |
           mkdir -p /tmp/compliance-release/supabase
-          cp supabase/config.toml /tmp/compliance-release/supabase/config.toml
+          printf '%s\n' \
+            'project_id = "creative-compliance-release"' \
+            '[api]' \
+            'enabled = true' \
+            'port = 54321' \
+            '[db]' \
+            'port = 54322' \
+            'major_version = 17' \
+            '[studio]' \
+            'enabled = false' \
+            '[auth]' \
+            'enabled = true' \
+            'site_url = "http://localhost:3000"' \
+            > /tmp/compliance-release/supabase/config.toml
 
       - name: Start Supabase Local
         working-directory: /tmp/compliance-release
