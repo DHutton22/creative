@@ -1,0 +1,92 @@
+name: Compliance Schema Compatibility
+
+on:
+  push:
+    branches:
+      - development
+    paths:
+      - 'supabase/tests/production-shape-test-baseline.sql'
+      - '.github/workflows/compliance-schema-compatibility.yml'
+  workflow_dispatch:
+
+jobs:
+  schema-compatibility:
+    name: Test Production Schema Shape
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Get repository code
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+
+      - name: Prepare isolated test environment
+        run: |
+          mkdir -p /tmp/compliance-schema-test/supabase
+          cp supabase/config.toml /tmp/compliance-schema-test/supabase/config.toml
+
+      - name: Start isolated Supabase
+        working-directory: /tmp/compliance-schema-test
+        run: |
+          supabase start
+
+      - name: Verify database connection
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql \
+            -h 127.0.0.1 \
+            -p 54322 \
+            -U postgres \
+            -d postgres \
+            -v ON_ERROR_STOP=1 \
+            -c "SELECT current_database(), version();"
+
+      - name: Verify schema baseline file exists
+        run: |
+          test -f supabase/tests/production-shape-test-baseline.sql
+          echo "Production-shape test baseline found."
+
+      - name: Apply schema baseline to isolated database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql \
+            -h 127.0.0.1 \
+            -p 54322 \
+            -U postgres \
+            -d postgres \
+            -v ON_ERROR_STOP=1 \
+            -f supabase/tests/production-shape-test-baseline.sql
+
+      - name: Verify application tables
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql \
+            -h 127.0.0.1 \
+            -p 54322 \
+            -U postgres \
+            -d postgres \
+            -v ON_ERROR_STOP=1 \
+            -c "
+              SELECT
+                to_regclass('public.users') AS users,
+                to_regclass('public.machines') AS machines,
+                to_regclass('public.work_centres') AS work_centres,
+                to_regclass('public.checklist_templates') AS templates,
+                to_regclass('public.checklist_runs') AS runs,
+                to_regclass('public.checklist_assignments') AS assignments;
+            "
+
+      - name: Stop isolated Supabase
+        if: always()
+        run: |
+          if [ -d /tmp/compliance-schema-test ]; then
+            cd /tmp/compliance-schema-test
+            supabase stop || true
+          fi
