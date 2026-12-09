@@ -31,28 +31,17 @@ jobs:
       - name: Build application
         run: npm run build
 
-      - name: Check compliance SQL exists
-        run: |
-          test -s supabase/01_compliance_runtime_candidate.sql
-
-      - name: Check required database functions
+      - name: Check compliance SQL
         run: |
           set -e
-
           SQL="supabase/01_compliance_runtime_candidate.sql"
-
+          test -s "$SQL"
           grep -q "generate_compliance_obligations" "$SQL"
           grep -q "start_checklist_run_with_compliance" "$SQL"
           grep -q "complete_checklist_run_with_compliance" "$SQL"
+          echo "Required SQL functions found."
 
-          echo "All three function definitions found."
-
-      - name: Confirm release requires database approval
-        run: |
-          echo "Application build and SQL inventory checks completed."
-          echo "Database execution and security validation remain outstanding."
-          echo "Do not merge into main or execute the SQL yet."
-          database-validation:
+  database-validation:
     name: Validate Compliance Database
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -79,12 +68,8 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql \
-            -h 127.0.0.1 \
-            -p 54322 \
-            -U postgres \
-            -d postgres \
-            -v ON_ERROR_STOP=1 \
+          psql -h 127.0.0.1 -p 54322 -U postgres \
+            -d postgres -v ON_ERROR_STOP=1 \
             -c "SELECT current_database(), version();"
 
       - name: Confirm runtime SQL exists
