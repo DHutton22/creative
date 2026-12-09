@@ -48,8 +48,8 @@ export default function ComplianceLivePage() {
     ["Overdue", metrics.overdue], ["Scheduled later", metrics.scheduledLater],
     ["Excluded", metrics.excluded], ["Resolved", metrics.resolved],
     ["On-time compliance (due)", metrics.onTimeCompliance === null ? "N/A" : `${metrics.onTimeCompliance}%`],
-    ["Overall completion (due)", metrics.overallCompletion === null ? "N/A" : `${metrics.overallCompletion}%`],
-  ];
+
+["Overall completion (due)", metrics.overallCompletion === null ? "N/A" : `${metrics.overallCompletion}%`],
   return <main style={{ maxWidth: 1260, margin: "0 auto", padding: "24px 12px", color: "#0f172a" }}>
     <h1 style={{ fontSize: 28, marginBottom: 8 }}>Checklist Compliance</h1>
     <p style={{ color: "#64748b", marginTop: 0 }}>Authenticated, read-only obligation reporting. Required checks are counted even when no checklist run exists.</p>
