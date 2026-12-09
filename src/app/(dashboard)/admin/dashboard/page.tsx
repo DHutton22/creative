@@ -1,125 +1,92 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { mapDashboardRows, summarizeDashboard, type ApiObligation, type DashboardRow } from "@/lib/checklist-compliance/dashboard-records";
 
-// DEVELOPMENT DEMONSTRATION ONLY. All rows below are synthetic and local to this page.
-// No Supabase client, network requests, mutations, or production data.
-type Status = "completed_on_time" | "completed_late" | "outstanding" | "excluded" | "resolved";
-type Frequency = "Every shift" | "Daily" | "Weekly" | "Monthly" | "Quarterly" | "Biannual" | "Annual";
-type Obligation = {
-  id: string;
-  template: string;
-  machine: string;
-  workCentre: string;
-  frequency: Frequency;
-  dueAt: string;
-  completedAt: string | null;
-  status: Status;
-  reason?: string;
+type ViewState = "loading" | "ready" | "unavailable" | "unauthorised" | "error";
+const statusLabels: Record<DashboardRow["status"], string> = {
+  outstanding: "Outstanding", completed_on_time: "Completed on time", completed_late: "Completed late",
+  excluded: "Excluded", resolved: "Resolved, not completed",
 };
-
-// Deliberately synthetic dates relative to a fixed demonstration instant, so the demo
-// is reproducible and avoids server/client hydration differences.
-const HOUR = 60 * 60 * 1000;
-function makeDemoRows(now: Date): Obligation[] {
-  const due = (hours: number) => new Date(now.getTime() + hours * HOUR).toISOString();
-  return [
-    { id: "D-001", template: "Press start-up inspection", machine: "Press 1", workCentre: "Press", frequency: "Every shift", dueAt: due(-28), completedAt: due(-29), status: "completed_on_time" },
-    { id: "D-002", template: "Press start-up inspection", machine: "Press 2", workCentre: "Press", frequency: "Every shift", dueAt: due(-20), completedAt: due(-18), status: "completed_late" },
-    { id: "D-003", template: "Press daily safety check", machine: "Press 1", workCentre: "Press", frequency: "Daily", dueAt: due(-6), completedAt: null, status: "outstanding" },
-    { id: "D-004", template: "CNC daily inspection", machine: "CNC 1", workCentre: "CNC", frequency: "Daily", dueAt: due(4), completedAt: null, status: "outstanding" },
-    { id: "D-005", template: "CNC weekly checks", machine: "CNC 2", workCentre: "CNC", frequency: "Weekly", dueAt: due(-72), completedAt: due(-71), status: "completed_late" },
-    { id: "D-006", template: "Bonding equipment inspection", machine: "Bonding Cell 1", workCentre: "Bonding", frequency: "Monthly", dueAt: due(-48), completedAt: null, status: "outstanding" },
-    { id: "D-007", template: "Paint booth check", machine: "Paint Booth 1", workCentre: "Paint", frequency: "Daily", dueAt: due(-3), completedAt: null, status: "excluded", reason: "Approved equipment downtime (synthetic)" },
-    { id: "D-008", template: "Press statutory inspection", machine: "Press 2", workCentre: "Press", frequency: "Annual", dueAt: due(-24), completedAt: null, status: "resolved", reason: "Authorised resolution, not completion (synthetic)" },
-    { id: "D-009", template: "CNC quarterly inspection", machine: "CNC 1", workCentre: "CNC", frequency: "Quarterly", dueAt: due(120), completedAt: null, status: "outstanding" },
-    { id: "D-010", template: "Bonding biannual check", machine: "Bonding Cell 1", workCentre: "Bonding", frequency: "Biannual", dueAt: due(-168), completedAt: due(-169), status: "completed_on_time" },
-    { id: "D-011", template: "Press daily safety check", machine: "Press 2", workCentre: "Press", frequency: "Daily", dueAt: due(-1), completedAt: due(-2), status: "completed_on_time" },
-    { id: "D-012", template: "Paint booth weekly check", machine: "Paint Booth 1", workCentre: "Paint", frequency: "Weekly", dueAt: due(26), completedAt: null, status: "outstanding" },
-  ];
-}
-function classify(row: Obligation, now: Date): string {
-  if (row.status === "excluded") return "Excluded";
-  if (row.status === "resolved") return "Resolved, not completed";
-  if (row.status === "completed_on_time") return "Completed on time";
-  if (row.status === "completed_late") return "Completed late";
-  return new Date(row.dueAt).getTime() <= now.getTime() ? "Overdue" : "Outstanding";
-}
-const panel: React.CSSProperties = { background: "#fff", border: "1px solid #dbe3ee", borderRadius: 12, padding: 18 };
-const control: React.CSSProperties = { border: "1px solid #cbd5e1", borderRadius: 8, padding: "9px 12px", background: "white", color: "#0f172a", minWidth: 150 };
-const heading: React.CSSProperties = { fontSize: 12, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".05em" };
-const statusColor: Record<string, string> = { "Completed on time": "#166534", "Completed late": "#92400e", "Outstanding": "#1d4ed8", "Overdue": "#b91c1c", "Excluded": "#64748b", "Resolved, not completed": "#7c3aed" };
-
-export default function ComplianceDemoPage() {
-  // Fixed demonstration instant, avoiding server/client hydration differences.
-  const [referenceTime] = useState(() => new Date("2026-12-08T12:00:00.000Z"));
-  const [rows] = useState(() => makeDemoRows(referenceTime));
+const box: React.CSSProperties = { padding: 18, borderRadius: 12, border: "1px solid #dbe3ee", background: "#fff" };
+const control: React.CSSProperties = { padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: 8, minWidth: 150 };
+export default function ComplianceLivePage() {
+  const [rows, setRows] = useState<DashboardRow[]>([]);
+  const [state, setState] = useState<ViewState>("loading");
   const [centre, setCentre] = useState("All");
   const [machine, setMachine] = useState("All");
   const [status, setStatus] = useState("All");
-  const [period, setPeriod] = useState("All");
-  const centres = ["All", ...Array.from(new Set(rows.map(r => r.workCentre)))];
-  const machines = ["All", ...Array.from(new Set(rows.filter(r => centre === "All" || r.workCentre === centre).map(r => r.machine)))];
-  const filtered = useMemo(() => rows.filter(r => {
-    const delta = new Date(r.dueAt).getTime() - referenceTime.getTime();
-    return (centre === "All" || r.workCentre === centre)
-      && (machine === "All" || r.machine === machine)
-      && (status === "All" || classify(r, referenceTime) === status)
-      && (period === "All" || (period === "Past due" && delta <= 0) || (period === "Next 7 days" && delta > 0 && delta <= 7 * 24 * HOUR));
-  }), [rows, centre, machine, status, period, referenceTime]);
-  const counts = filtered.reduce((acc, r) => { const label = classify(r, referenceTime); acc[label] = (acc[label] || 0) + 1; return acc; }, {} as Record<string, number>);
-  const excluded = counts.Excluded || 0;
-  const required = filtered.length - excluded;
-  const onTime = counts["Completed on time"] || 0;
-  const late = counts["Completed late"] || 0;
-  const completed = onTime + late;
-  const dueSoFar = filtered.filter(r => r.status !== "excluded" && new Date(r.dueAt) <= referenceTime).length;
-  const pct = (value: number, total: number) => total ? `${Math.round(value / total * 100)}%` : "N/A";
+  const [lastLoaded, setLastLoaded] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setState("loading");
+    try {
+      const response = await fetch("/api/admin/compliance-obligations", { cache: "no-store", credentials: "same-origin" });
+      if (response.status === 401 || response.status === 403) { setState("unauthorised"); return; }
+      if (response.status === 503) { setState("unavailable"); return; }
+      if (!response.ok) { setState("error"); return; }
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || !("rows" in payload) || !Array.isArray(payload.rows)) {
+        setState("error"); return;
+      }
+      setRows(mapDashboardRows(payload.rows as ApiObligation[]));
+      setLastLoaded(new Date().toISOString());
+      setState("ready");
+    } catch { setState("error"); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const centres = ["All", ...Array.from(new Set(rows.map(x => x.workCentre))).sort()];
+  const machines = ["All", ...Array.from(new Set(rows.filter(x => centre === "All" || x.workCentre === centre).map(x => x.machine))).sort()];
+  const filtered = useMemo(() => rows.filter(x =>
+    (centre === "All" || x.workCentre === centre) &&
+    (machine === "All" || x.machine === machine) &&
+    (status === "All" || x.status === status)
+  ), [rows, centre, machine, status]);
+  const metrics = summarizeDashboard(filtered, new Date());
   const cards = [
-    ["Required obligations", String(required)],
-    ["Completed on time", String(onTime)],
-    ["Completed late", String(late)],
-    ["Overdue", String(counts.Overdue || 0)],
-    ["Outstanding", String(counts.Outstanding || 0)],
-    ["Excluded", String(excluded)],
-    ["On-time compliance", pct(onTime, required)],
-    ["Overall completion", pct(completed, required)],
+    ["Required", metrics.required], ["Due already", metrics.dueAlready],
+    ["Completed on time", metrics.completedOnTime], ["Completed late", metrics.completedLate],
+    ["Overdue", metrics.overdue], ["Scheduled later", metrics.scheduledLater],
+    ["Excluded", metrics.excluded], ["Resolved", metrics.resolved],
+    ["On-time compliance (due)", metrics.onTimeCompliance === null ? "N/A" : `${metrics.onTimeCompliance}%`],
+    ["Overall completion (due)", metrics.overallCompletion === null ? "N/A" : `${metrics.overallCompletion}%`],
   ];
-  return <main style={{ maxWidth: 1240, margin: "0 auto", padding: "16px 0 40px", color: "#0f172a" }}>
-    <div style={{ ...panel, background: "#fff7ed", borderColor: "#fdba74", marginBottom: 20 }} role="status">
-      <strong>DEVELOPMENT DEMONSTRATION • SYNTHETIC DATA ONLY</strong><div style={{ fontSize: 13, marginTop: 5 }}>This page is not connected to Supabase. Figures are illustrative and must not be used to assess factory compliance. No records can be changed here.</div>
+  return <main style={{ maxWidth: 1260, margin: "0 auto", padding: "24px 12px", color: "#0f172a" }}>
+    <h1 style={{ fontSize: 28, marginBottom: 8 }}>Checklist Compliance</h1>
+    <p style={{ color: "#64748b", marginTop: 0 }}>Authenticated, read-only obligation reporting. Required checks are counted even when no checklist run exists.</p>
+    <div style={{ ...box, background: "#eff6ff", marginBottom: 18 }}>
+      <strong>Database-backed development view</strong>
+      <div style={{ fontSize: 13, marginTop: 6 }}>This page never substitutes mock figures when data is unavailable. No checklist or compliance records can be changed here.</div>
     </div>
-    <h1 style={{ fontSize: 29, margin: "0 0 6px" }}>Checklist Compliance</h1>
-    <p style={{ color: "#64748b", margin: "0 0 20px" }}>Expected checks, completions and missed obligations. Counts are per required occurrence, not per run.</p>
-    <section style={{ ...panel, marginBottom: 16 }} aria-label="Dashboard filters">
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <label><div style={heading}>Work centre</div><select style={control} value={centre} onChange={e => { setCentre(e.target.value); setMachine("All"); }}>{centres.map(x => <option key={x}>{x}</option>)}</select></label>
-        <label><div style={heading}>Machine</div><select style={control} value={machine} onChange={e => setMachine(e.target.value)}>{machines.map(x => <option key={x}>{x}</option>)}</select></label>
-        <label><div style={heading}>Status</div><select style={control} value={status} onChange={e => setStatus(e.target.value)}>{["All", "Completed on time", "Completed late", "Outstanding", "Overdue", "Excluded", "Resolved, not completed"].map(x => <option key={x}>{x}</option>)}</select></label>
-        <label><div style={heading}>Due period</div><select style={control} value={period} onChange={e => setPeriod(e.target.value)}>{["All", "Past due", "Next 7 days"].map(x => <option key={x}>{x}</option>)}</select></label>
+    {state !== "ready" ? <section style={box} role="status">
+      <strong>{state === "loading" ? "Loading compliance data..." : state === "unavailable" ? "Compliance database connection not enabled" : state === "unauthorised" ? "You are not authorised to view compliance data" : "Unable to load compliance data"}</strong>
+      <p>{state === "unavailable" ? "The protected API is intentionally disabled until the approved database migration, permissions and completion linking are ready. The existing synthetic preview remains separate." : state === "error" ? "Check the development API and server logs. No compliance figures are shown because the data could not be verified." : state === "unauthorised" ? "Sign in with an authorised account. Access cannot be bypassed through this page." : ""}</p>
+      <button type="button" style={control} onClick={() => void load()}>Retry</button>
+    </section> : <>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end", marginBottom: 18 }}>
+        <label>Work centre<br/><select style={control} value={centre} onChange={e => { setCentre(e.target.value); setMachine("All"); }}>{centres.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label>Machine<br/><select style={control} value={machine} onChange={e => setMachine(e.target.value)}>{machines.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label>Status<br/><select style={control} value={status} onChange={e => setStatus(e.target.value)}><option value="All">All</option>{Object.entries(statusLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <button type="button" style={control} onClick={() => void load()}>Refresh</button>
       </div>
-    </section>
-    <section aria-label="Compliance metrics" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginBottom: 16 }}>
-      {cards.map(([label, value]) => <div key={label} style={panel}><div style={heading}>{label}</div><div style={{ fontSize: 28, fontWeight: 800, marginTop: 9 }}>{value}</div></div>)}
-    </section>
-    <div style={{ ...panel, background: "#eff6ff", marginBottom: 16, color: "#1e40af" }}>
-      <strong>Due already:</strong> {dueSoFar} &nbsp; <strong>Scheduled later:</strong> {required - dueSoFar} &nbsp; <strong>Resolved without completion:</strong> {counts["Resolved, not completed"] || 0}
-      <div style={{ fontSize: 12, marginTop: 5 }}>Headline percentages use all required obligations in the selected filter, including future obligations. Due-to-date reporting should use the due-already subset.</div>
-    </div>
-    <section style={panel}>
-      <h2 style={{ fontSize: 19, margin: "0 0 12px" }}>Required checklist occurrences ({filtered.length})</h2>
-      <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
-        <thead><tr>{["Checklist", "Machine", "Work centre", "Frequency", "Due (London)", "Status"].map(h => <th key={h} style={{ padding: 10, borderBottom: "2px solid #e2e8f0", whiteSpace: "nowrap" }}>{h}</th>)}</tr></thead>
-        <tbody>{filtered.map(r => { const label = classify(r, referenceTime); return <tr key={r.id}>
-          <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0", fontWeight: 600 }}>{r.template}</td>
-          <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.machine}</td>
-          <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.workCentre}</td>
-          <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.frequency}</td>
-          <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(r.dueAt))}</td>
-          <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0", color: statusColor[label], fontWeight: 700 }}>{label}{r.reason ? <div style={{ color: "#64748b", fontSize: 11, fontWeight: 400 }}>{r.reason}</div> : null}</td>
-        </tr>; })}</tbody>
-      </table></div>
-      {filtered.length === 0 && <p>No obligations match these filters.</p>}
-    </section>
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 18 }} aria-label="Compliance figures">
+        {cards.map(([label,value]) => <div style={box} key={label}><div style={{ fontSize: 12, color: "#64748b" }}>{label}</div><div style={{ fontSize: 27, fontWeight: 750 }}>{value}</div></div>)}
+      </section>
+      <section style={box}>
+        <h2 style={{ marginTop: 0 }}>Required checklist occurrences ({filtered.length})</h2>
+        <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: 13 }}>
+          <thead><tr>{["Checklist", "Machine", "Work centre", "Frequency", "Due (London)", "Status"].map(h => <th key={h} style={{ padding: 10, borderBottom: "2px solid #e2e8f0" }}>{h}</th>)}</tr></thead>
+          <tbody>{filtered.map(r => <tr key={r.id}>
+            <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.checklist}</td>
+            <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.machine}</td>
+            <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.workCentre}</td>
+            <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{r.frequency}</td>
+            <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(r.due))}</td>
+            <td style={{ padding: 10, borderBottom: "1px solid #e2e8f0" }}>{statusLabels[r.status]}</td>
+          </tr>)}</tbody>
+        </table></div>
+        {filtered.length === 0 && <p>No matching obligations.</p>}
+        {lastLoaded && <p style={{ fontSize: 12, color: "#64748b" }}>Last loaded: {new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(lastLoaded))}. The API currently limits responses to 500 rows; totals are for returned rows only.</p>}
+      </section>
+    </>}
   </main>;
 }
