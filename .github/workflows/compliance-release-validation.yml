@@ -1,1 +1,54 @@
+name: Compliance Release Validation
 
+on:
+  push:
+    branches:
+      - release/compliance-live
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-validation:
+    name: Validate Compliance Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Get repository code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: npm run build
+
+      - name: Check compliance SQL exists
+        run: |
+          test -s supabase/01_compliance_runtime_candidate.sql
+
+      - name: Check required database functions
+        run: |
+          set -e
+
+          SQL="supabase/01_compliance_runtime_candidate.sql"
+
+          grep -q "generate_compliance_obligations" "$SQL"
+          grep -q "start_checklist_run_with_compliance" "$SQL"
+          grep -q "complete_checklist_run_with_compliance" "$SQL"
+
+          echo "All three function definitions found."
+
+      - name: Confirm release requires database approval
+        run: |
+          echo "Application build and SQL inventory checks completed."
+          echo "Database execution and security validation remain outstanding."
+          echo "Do not merge into main or execute the SQL yet."
