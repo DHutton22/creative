@@ -16,7 +16,7 @@ jobs:
       - name: Get repository code
         uses: actions/checkout@v4
 
-     - name: Install Supabase CLI
+      - name: Install Supabase CLI
         uses: supabase/setup-cli@v3
         with:
           version: 2.84.2
@@ -33,10 +33,13 @@ jobs:
       - name: Verify Supabase services
         working-directory: /tmp/checklist-local
         run: |
-          supabase status > /dev/null
+          supabase status
           echo "Supabase Local started successfully."
 
       - name: Stop Supabase
         if: always()
-        working-directory: /tmp/checklist-local
-        run: supabase stop || true
+        run: |
+          if [ -d /tmp/checklist-local ]; then
+            cd /tmp/checklist-local
+            supabase stop || true
+          fi
