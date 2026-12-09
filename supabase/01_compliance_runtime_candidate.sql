@@ -145,4 +145,3 @@ END $fn$;
 REVOKE ALL ON FUNCTION public.complete_checklist_run_with_compliance(uuid,text) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.complete_checklist_run_with_compliance(uuid,text) TO authenticated;
 COMMIT;
-
