@@ -115,7 +115,9 @@ BEGIN
   SELECT * INTO s FROM public.compliance_schedule_versions WHERE id=o.schedule_version_id;
   IF s.frequency='weekly' AND s.schedule_mode='previous_completion' THEN
    next_date:=(finished AT TIME ZONE 'Europe/London')::date+7;
-   next_due:=(next_date::timestamp+(finished AT TIME ZONE 'Europe/London')::time) AT TIME ZONE 'Europe/London';
+   next_due:=(
+    next_date::timestamp + s.due_local_time
+) AT TIME ZONE 'Europe/London';
    IF next_date>=s.effective_from AND (s.effective_until IS NULL OR next_date<=s.effective_until)
      AND EXISTS(SELECT 1 FROM public.compliance_schedule_machines a
        WHERE a.id=o.schedule_machine_id AND a.effective_from<=next_date
