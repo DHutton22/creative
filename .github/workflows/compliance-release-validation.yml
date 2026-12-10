@@ -85,9 +85,11 @@ jobs:
             -d postgres -v ON_ERROR_STOP=1 \
             -c "SELECT current_database(), version();"
 
-      - name: Confirm runtime SQL exists
+      - name: Execute runtime SQL in isolated database
+        env:
+          PGPASSWORD: postgres
         run: |
-          test -s supabase/01_compliance_runtime_candidate.sql
+          bash supabase/tests/release-runtime-rehearsal.sh
 
       - name: Stop Supabase Local
         if: always()
