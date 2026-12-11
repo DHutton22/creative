@@ -25,8 +25,22 @@ BEGIN
   INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at)
   VALUES(v_actor,'00000000-0000-0000-0000-000000000000','authenticated','authenticated',
          'synthetic-compliance@example.invalid','',now(),now());
-  INSERT INTO public.users(id,email,name,role)
-  VALUES(v_actor,'synthetic-compliance@example.invalid','Synthetic Compliance Operator','operator');
+INSERT INTO public.users(
+    id,
+    email,
+    name,
+    role,
+    created_at,
+    updated_at
+)
+VALUES(
+    v_actor,
+    'synthetic-compliance@example.invalid',
+    'Synthetic Compliance Operator',
+    'operator',
+    now(),
+    now()
+);
   INSERT INTO public.machines(id,name) VALUES(v_machine,'Synthetic JunAir Test Machine');
   INSERT INTO public.checklist_templates(id,name,type,status,json_definition,machine_id)
   VALUES(v_template,'Synthetic Daily Test','safety','active','{}',v_machine);
