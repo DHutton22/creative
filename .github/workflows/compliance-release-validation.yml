@@ -77,7 +77,7 @@ jobs:
         working-directory: /tmp/compliance-release
         run: supabase start
 
-      - name: Verify database connection
+    - name: Verify database connection
         env:
           PGPASSWORD: postgres
         run: |
@@ -85,7 +85,7 @@ jobs:
             -d postgres -v ON_ERROR_STOP=1 \
             -c "SELECT current_database(), version();"
 
-    - name: Run checklist compliance functional test
+      - name: Run checklist compliance functional test
         env:
           PGPASSWORD: postgres
         run: |
