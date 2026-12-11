@@ -41,7 +41,7 @@ jobs:
           grep -q "complete_checklist_run_with_compliance" "$SQL"
           echo "Required SQL functions found."
 
-   database-validation:
+  database-validation:
     name: Validate Compliance Database
     runs-on: ubuntu-latest
     timeout-minutes: 25
