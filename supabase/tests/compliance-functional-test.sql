@@ -1,6 +1,7 @@
 -- FUNCTIONAL TRANSACTION TEST
 -- Isolated Supabase Local ONLY.
--- All synthetic test records are rolled back.
+-- All synthetic records are rolled back.
+-- Authentication claims are simulated.
 
 BEGIN;
 
@@ -22,7 +23,7 @@ DECLARE
 
 BEGIN
 
-    -- Synthetic authenticated user.
+    -- Synthetic Supabase Auth user.
 
     INSERT INTO auth.users (
         id,
@@ -65,16 +66,19 @@ BEGIN
     );
 
     -- Synthetic machine.
+    -- All required machine fields supplied.
 
     INSERT INTO public.machines (
         id,
         name,
-        status
+        status,
+        risk_category
     )
     VALUES (
         v_machine,
         'Synthetic JunAir Test Machine',
-        'available'
+        'available',
+        'normal'
     );
 
     -- Synthetic checklist template.
@@ -168,7 +172,7 @@ BEGIN
 END $$;
 
 -- Simulate an authenticated database request.
--- This does not substitute for signed JWT testing.
+-- This is not a signed JWT test.
 
 SET LOCAL ROLE authenticated;
 
