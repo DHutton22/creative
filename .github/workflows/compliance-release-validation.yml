@@ -85,11 +85,11 @@ jobs:
             -d postgres -v ON_ERROR_STOP=1 \
             -c "SELECT current_database(), version();"
 
-      - name: Execute runtime SQL in isolated database
+    - name: Run checklist compliance functional test
         env:
           PGPASSWORD: postgres
         run: |
-          bash supabase/tests/release-runtime-rehearsal.sh
+          bash supabase/tests/run-functional-test.sh
 
       - name: Stop Supabase Local
         if: always()
