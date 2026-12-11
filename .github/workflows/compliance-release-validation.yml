@@ -77,7 +77,7 @@ jobs:
         working-directory: /tmp/compliance-release
         run: supabase start
 
-    - name: Verify database connection
+      - name: Verify database connection
         env:
           PGPASSWORD: postgres
         run: |
