@@ -84,21 +84,23 @@ BEGIN
     -- Synthetic checklist template.
 
     INSERT INTO public.checklist_templates (
-        id,
-        name,
-        type,
-        status,
-        json_definition,
-        machine_id
-    )
+    id,
+    name,
+    type,
+    status,
+    json_definition,
+    machine_id,
+    version
+)
     VALUES (
-        v_template,
-        'Synthetic Daily Test',
-        'safety',
-        'active',
-        '{}'::jsonb,
-        v_machine
-    );
+    v_template,
+    'Synthetic Daily Test',
+    'safety',
+    'active',
+    '{}'::jsonb,
+    v_machine,
+    1
+);
 
     -- Synthetic daily schedule.
 
