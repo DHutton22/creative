@@ -28,6 +28,17 @@ echo "Applying test-only database defaults"
 psql -v ON_ERROR_STOP=1 \
   -f supabase/tests/production-shape-defaults-test-only.sql
 
+# Synthetic run policies allow exercising the invoker RPC through RLS. They
+# are not a substitute for reviewing the production policies.
+psql -v ON_ERROR_STOP=1 <<'SQL'
+CREATE POLICY compliance_test_read_own_runs ON public.checklist_runs
+  FOR SELECT TO authenticated USING (user_id = auth.uid());
+CREATE POLICY compliance_test_create_own_runs ON public.checklist_runs
+  FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+CREATE POLICY compliance_test_update_own_runs ON public.checklist_runs
+  FOR UPDATE TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+SQL
+
 # 3. Create compliance tables
 echo "Creating compliance test schema"
 
@@ -90,6 +101,18 @@ CREATE TABLE IF NOT EXISTS public.checklist_answers (
 CREATE UNIQUE INDEX IF NOT EXISTS
 checklist_answers_run_item_unique
 ON public.checklist_answers(run_id, item_id);
+
+ALTER TABLE public.checklist_answers ENABLE ROW LEVEL SECURITY;
+CREATE POLICY compliance_test_manage_own_answers ON public.checklist_answers
+  FOR ALL TO authenticated
+  USING (EXISTS (
+    SELECT 1 FROM public.checklist_runs
+    WHERE checklist_runs.id = checklist_answers.run_id AND checklist_runs.user_id = auth.uid()
+  ))
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM public.checklist_runs
+    WHERE checklist_runs.id = checklist_answers.run_id AND checklist_runs.user_id = auth.uid()
+  ));
 
 ALTER TABLE public.compliance_schedule_versions
 ADD COLUMN IF NOT EXISTS timezone text

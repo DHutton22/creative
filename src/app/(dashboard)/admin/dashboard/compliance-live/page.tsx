@@ -1,13 +1,14 @@
 'use client';
 import {useEffect,useMemo,useState} from 'react';
-import {summarize,type Obligation} from '@/lib/checklist-compliance/dashboard-records';
+import {mapDashboardRows,summarize,type Obligation} from '@/lib/checklist-compliance/dashboard-records';
 export default function ComplianceLivePage(){
  const [rows,setRows]=useState<Obligation[]>([]);const [message,setMessage]=useState('Loading compliance data...');
  const [machine,setMachine]=useState('All');
  useEffect(()=>{let active=true;fetch('/api/admin/compliance-obligations',{cache:'no-store',credentials:'same-origin'}).then(async r=>{
   if(!r.ok)throw new Error(r.status===503?'Compliance database connection not enabled':r.status===403?'Not authorised':'Unable to load compliance data');
   const json=await r.json();if(!Array.isArray(json.rows))throw new Error('Invalid API response');
-  if(active){setRows(json.rows);setMessage('');}
+  const mappedRows=mapDashboardRows(json.rows);
+  if(active){setRows(mappedRows);setMessage('');}
  }).catch(e=>{if(active)setMessage(e.message)});return()=>{active=false};},[]);
  const machines=['All',...Array.from(new Set(rows.map(x=>x.machine_id)))];
  const filtered=useMemo(()=>rows.filter(x=>machine==='All'||x.machine_id===machine),[rows,machine]);

@@ -10,4 +10,7 @@ ALTER TABLE public.machines
   ALTER COLUMN risk_category SET DEFAULT 'normal',
   ALTER COLUMN created_at SET DEFAULT now(),
   ALTER COLUMN updated_at SET DEFAULT now();
+ALTER TABLE public.checklist_runs
+  ALTER COLUMN id SET DEFAULT gen_random_uuid(),
+  ALTER COLUMN supervisor_override SET DEFAULT false;
 COMMIT;

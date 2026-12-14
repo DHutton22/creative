@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - release/compliance-live
+  pull_request:
+    branches:
+      - release/compliance-live
   workflow_dispatch:
 
 permissions:
@@ -28,17 +31,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test compliance dashboard calculations
+        run: npm run test:compliance
+
       - name: Build application
         run: npm run build
 
       - name: Check compliance SQL
         run: |
           set -e
-          SQL="supabase/01_compliance_runtime_candidate.sql"
+          SQL="supabase/compliance_release_migration.sql"
           test -s "$SQL"
           grep -q "generate_compliance_obligations" "$SQL"
           grep -q "start_checklist_run_with_compliance" "$SQL"
           grep -q "complete_checklist_run_with_compliance" "$SQL"
+          grep -q "Required checklist answer is missing" "$SQL"
+          bash -n supabase/tests/run-functional-test.sh
           echo "Required SQL functions found."
 
   database-validation:
@@ -75,7 +83,7 @@ jobs:
 
       - name: Start Supabase Local
         working-directory: /tmp/compliance-release
-        run: supabase start
+        run: supabase start --exclude edge-runtime
 
       - name: Verify database connection
         env:

@@ -14,7 +14,10 @@ export async function GET(request: Request) {
   const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
   const field=(type:string)=>parts.find(p=>p.type===type)?.value ?? '';
   const today=`${field('year')}-${field('month')}-${field('day')}`;
-  const {data,error}=await db.rpc('generate_compliance_obligations',{p_from:today,p_to:today});
+  const firstDay=new Date(`${today}T00:00:00.000Z`);
+  firstDay.setUTCDate(firstDay.getUTCDate()-30);
+  const from=firstDay.toISOString().slice(0,10);
+  const {data,error}=await db.rpc('generate_compliance_obligations',{p_from:from,p_to:today});
   if(error){console.error('[compliance-generate]',error);return NextResponse.json({error:'Generation failed'},{status:500});}
   return NextResponse.json({generated:data},{headers:{'Cache-Control':'no-store'}});
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { createClient } from "@/lib/supabase/client";
 import { X, LogOut } from "lucide-react";
@@ -15,6 +15,7 @@ const navItems = [
 
 const adminItems = [
   { href: "/admin/dashboard", label: "Dashboard", icon: "home" },
+  { href: "/admin/dashboard/compliance-live", label: "Checklist Compliance", icon: "chart" },
   { href: "/admin/work-centres", label: "Work Centres", icon: "grid" },
   { href: "/admin/machines", label: "Machines", icon: "machine" },
   { href: "/admin/templates", label: "Checklist Templates", icon: "template" },
@@ -89,7 +90,6 @@ const icons: Record<string, React.ReactNode> = {
 
 export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const { user, hasRole, isLoading } = useAuth();
   const supabase = createClient();
 
@@ -112,6 +112,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   };
 
   const isActive = (href: string) => {
+    if (href === "/admin/dashboard") return pathname === href;
     return pathname.startsWith(href);
   };
 
