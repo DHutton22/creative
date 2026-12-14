@@ -4,9 +4,7 @@ set -euo pipefail
 # ============================================================
 # CREATIVE COMPOSITES
 # COMPLIANCE RELEASE FUNCTIONAL TEST
-#
-# Environment: Supabase Local ONLY
-# Branch: release/compliance-live
+# Supabase Local ONLY
 # ============================================================
 
 export PGHOST=127.0.0.1
@@ -18,37 +16,25 @@ echo "=========================================="
 echo "Creative Composites Compliance Validation"
 echo "=========================================="
 
-# ============================================================
-# 1. LOAD PRODUCTION-SHAPED TEST SCHEMA
-# ============================================================
-
+# 1. Load production-shaped test schema
 echo "Loading production-shaped test schema"
 
 psql -v ON_ERROR_STOP=1 \
   -f supabase/tests/production-shape-test-baseline.sql
 
-# ============================================================
-# 2. APPLY TEST-ONLY DEFAULTS
-# ============================================================
-
+# 2. Apply test-only database defaults
 echo "Applying test-only database defaults"
 
 psql -v ON_ERROR_STOP=1 \
   -f supabase/tests/production-shape-defaults-test-only.sql
 
-# ============================================================
-# 3. CREATE COMPLIANCE TABLES
-# ============================================================
-
+# 3. Create compliance tables
 echo "Creating compliance test schema"
 
 psql -v ON_ERROR_STOP=1 \
   -f supabase/tests/compliance-test-schema.sql
 
-# ============================================================
-# 4. ADD COMPLIANCE DEPENDENCIES
-# ============================================================
-
+# 4. Add compliance dependencies
 echo "Installing compliance dependencies"
 
 psql -v ON_ERROR_STOP=1 <<'SQL'
@@ -81,58 +67,51 @@ $$;
 
 SQL
 
-# ============================================================
-# 5. INSTALL MISSING TEST-ONLY TABLES AND CONSTRAINTS
-# ============================================================
-
+# 5. Install test-only dependencies
 echo "Installing missing test-only dependencies"
 
 psql -v ON_ERROR_STOP=1 <<'SQL'
 
 BEGIN;
 
--- Checklist answers required by completion validation.
-
 CREATE TABLE IF NOT EXISTS public.checklist_answers (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-
     run_id uuid NOT NULL
         REFERENCES public.checklist_runs(id)
         ON DELETE CASCADE,
-
     section_id text,
-
     item_id text NOT NULL,
-
     value jsonb,
-
     comment text,
-
     photo_url text,
-
     answered_at timestamptz DEFAULT now()
 );
 
--- Prevent duplicate answers for the same checklist item.
-
 CREATE UNIQUE INDEX IF NOT EXISTS
 checklist_answers_run_item_unique
-ON public.checklist_answers (
-    run_id,
-    item_id
-);
-
--- Scheduling timezone.
+ON public.checklist_answers(run_id, item_id);
 
 ALTER TABLE public.compliance_schedule_versions
 ADD COLUMN IF NOT EXISTS timezone text
 NOT NULL DEFAULT 'Europe/London';
 
--- Ensure obligations cannot be generated twice.
+CREATE TABLE IF NOT EXISTS public.compliance_obligation_events (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    obligation_id uuid NOT NULL
+        REFERENCES public.compliance_obligations(id)
+        ON DELETE CASCADE,
+    action text NOT NULL,
+    reason text,
+    actor_id uuid,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS
+compliance_obligation_events_obligation_idx
+ON public.compliance_obligation_events(obligation_id);
 
 DO $$
 BEGIN
-
     IF NOT EXISTS (
         SELECT 1
         FROM pg_constraint
@@ -144,9 +123,7 @@ BEGIN
     ) THEN
 
         ALTER TABLE public.compliance_obligations
-
         ADD CONSTRAINT compliance_test_obligation_unique
-
         UNIQUE (
             schedule_version_id,
             machine_id,
@@ -154,38 +131,62 @@ BEGIN
         );
 
     END IF;
-
 END $$;
 
 COMMIT;
 
 SQL
 
+# 6. Verify all required tables exist
+echo "Verifying compliance dependencies"
+
+psql -v ON_ERROR_STOP=1 <<'SQL'
+
+DO $$
+DECLARE
+    missing_tables text;
+BEGIN
+
+    SELECT string_agg(table_name, ', ')
+    INTO missing_tables
+    FROM (
+        VALUES
+            ('compliance_obligations'),
+            ('compliance_schedule_versions'),
+            ('compliance_schedule_machines'),
+            ('compliance_obligation_events'),
+            ('checklist_answers')
+    ) AS required(table_name)
+    WHERE to_regclass(
+        'public.' || table_name
+    ) IS NULL;
+
+    IF missing_tables IS NOT NULL THEN
+        RAISE EXCEPTION
+            'Missing required tables: %',
+            missing_tables;
+    END IF;
+
+    RAISE NOTICE
+        'PASS: All required compliance tables exist';
+
+END $$;
+
+SQL
+
 echo "Test-only dependencies installed"
 
-# ============================================================
-# 6. VERIFY RELEASE MIGRATION EXISTS
-# ============================================================
-
+# 7. Verify release migration exists
 SQL_FILE="supabase/compliance_release_migration.sql"
 
 if [[ ! -s "$SQL_FILE" ]]; then
-
-    echo "ERROR: Missing or empty migration file:"
-    echo "$SQL_FILE"
-
+    echo "ERROR: Missing or empty migration file: $SQL_FILE"
     echo "Available SQL files:"
-
     find supabase -maxdepth 2 -name "*.sql" -print
-
     exit 1
-
 fi
 
-# ============================================================
-# 7. LOAD CONSOLIDATED COMPLIANCE RELEASE MIGRATION
-# ============================================================
-
+# 8. Load consolidated migration
 echo "Loading consolidated compliance release migration"
 
 psql -v ON_ERROR_STOP=1 \
@@ -193,18 +194,11 @@ psql -v ON_ERROR_STOP=1 \
 
 echo "Compliance release migration loaded"
 
-# ============================================================
-# 8. RUN FUNCTIONAL TRANSACTION TESTS
-# ============================================================
-
+# 9. Run functional transaction tests
 echo "Running compliance functional transaction tests"
 
 psql -v ON_ERROR_STOP=1 \
     -f supabase/tests/compliance-functional-test.sql
-
-# ============================================================
-# 9. SUCCESS
-# ============================================================
 
 echo "=========================================="
 echo "COMPLIANCE VALIDATION COMPLETED"
