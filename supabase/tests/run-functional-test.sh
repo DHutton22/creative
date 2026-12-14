@@ -48,15 +48,18 @@ SQL
 # 5. Load the corrected release migration
 SQL_FILE="supabase/compliance_release_migration.sql"
 
-test -s "$SQL_FILE"
+if [[ ! -s "$SQL_FILE" ]]; then
+    echo "ERROR: Missing or empty migration file: $SQL_FILE"
+    echo "Available SQL files:"
+    find supabase -maxdepth 2 -name "*.sql" -print
+    exit 1
+fi
 
 echo "Loading consolidated compliance release migration"
-
 psql -v ON_ERROR_STOP=1 -f "$SQL_FILE"
 
 # 6. Run functional transaction tests
 echo "Running compliance functional tests"
-
 psql -v ON_ERROR_STOP=1 \
   -f supabase/tests/compliance-functional-test.sql
 
