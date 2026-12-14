@@ -10,4 +10,11 @@ ALTER TABLE public.machines
   ALTER COLUMN risk_category SET DEFAULT 'normal',
   ALTER COLUMN created_at SET DEFAULT now(),
   ALTER COLUMN updated_at SET DEFAULT now();
+-- Production (supabase/schema.sql) defines these defaults on checklist_runs;
+-- the catalog-shape fixture drops default expressions, so restore them here.
+ALTER TABLE public.checklist_runs
+  ALTER COLUMN id SET DEFAULT gen_random_uuid(),
+  ALTER COLUMN status SET DEFAULT 'in_progress',
+  ALTER COLUMN started_at SET DEFAULT now(),
+  ALTER COLUMN supervisor_override SET DEFAULT false;
 COMMIT;

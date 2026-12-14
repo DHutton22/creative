@@ -200,6 +200,13 @@ echo "Running compliance functional transaction tests"
 psql -v ON_ERROR_STOP=1 \
     -f supabase/tests/compliance-functional-test.sql
 
+# 10. Run the extended runtime tests (generation, weekly chain, authorization,
+#     required answers, late/abort/closed-mid-run, supervisor, chain repair)
+echo "Running compliance runtime tests"
+
+psql -v ON_ERROR_STOP=1 \
+    -f supabase/tests/compliance-runtime-test.sql
+
 echo "=========================================="
 echo "COMPLIANCE VALIDATION COMPLETED"
 echo "=========================================="
