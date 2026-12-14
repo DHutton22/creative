@@ -122,16 +122,47 @@ BEGIN
  -- A scheduled checklist must not silently become an untracked run.
  IF v_claim IS NULL AND EXISTS(SELECT 1 FROM public.compliance_schedule_versions v
   JOIN public.compliance_schedule_machines a ON a.schedule_version_id=v.id
-  WHERE v.template_id=p_template_id AND a.machine_id=p_machine_id) THEN
-  RAISE EXCEPTION 'No unclaimed scheduled obligation; ask supervisor to check scheduling' USING ERRCODE='23514'; END IF;
- INSERT INTO public.checklist_runs(template_id,machine_id,user_id,status,started_at,job_number,obligation_id)
- VALUES(p_template_id,p_machine_id,actor_id,'in_progress',pg_catalog.clock_timestamp(),p_job_number,v_claim)
- RETURNING id INTO v_run;
- RETURN pg_catalog.jsonb_build_object('runId',v_run);
-END $fn$;
-REVOKE ALL ON FUNCTION public.start_checklist_run_with_compliance(uuid,uuid,text) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.start_checklist_run_with_compliance(uuid,uuid,text) TO authenticated;
+WHERE v.template_id=p_template_id
+AND a.machine_id=p_machine_id) THEN
+    RAISE EXCEPTION
+    'No unclaimed scheduled obligation; ask supervisor to check scheduling'
+    USING ERRCODE='23514';
+END IF;
 
+INSERT INTO public.checklist_runs (
+    id,
+    template_id,
+    machine_id,
+    user_id,
+    status,
+    started_at,
+    job_number,
+    obligation_id,
+    supervisor_override
+)
+VALUES (
+    gen_random_uuid(),
+    p_template_id,
+    p_machine_id,
+    actor_id,
+    'in_progress',
+    pg_catalog.clock_timestamp(),
+    p_job_number,
+    v_claim,
+    false
+)
+RETURNING id INTO v_run;
+
+RETURN pg_catalog.jsonb_build_object('runId', v_run);
+END $fn$;
+
+REVOKE ALL ON FUNCTION
+public.start_checklist_run_with_compliance(uuid,uuid,text)
+FROM PUBLIC,anon;
+
+GRANT EXECUTE ON FUNCTION
+public.start_checklist_run_with_compliance(uuid,uuid,text)
+TO authenticated;
 CREATE OR REPLACE FUNCTION public.complete_checklist_run_with_compliance(p_run_id uuid,p_status text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE actor_id uuid:=(SELECT auth.uid()); v_role text;
