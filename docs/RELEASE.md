@@ -42,6 +42,10 @@ An ambiguous save remains blocked until retry verifies the stored revision. A co
 
 For rollback, coordinate application rollback first, including existing browser sessions and in-flight requests. Then, if separately approved, remove the `stage2_answer_revision` trigger and `stage2_save_checklist_answer` RPC; retain the new columns and historical answers until a separately reviewed cleanup. Do not remove the compliance migration or enable production flags as part of this draft.
 
+### Stage 2 Part 2 operator experience (draft)
+
+The checklist run page uses a responsive section navigator and a wider operator workspace on desktop, with a horizontally scrollable section strip on smaller screens. Photo uploads are resized to a 1920px longest edge, encoded as JPEG, limited to 5MB by default, and show compression and upload progress. Uploads use the current authenticated Supabase session and existing storage policies; no database or production configuration changes are included.
+
 ## Required before any production rollout
 
 1. Review the live Supabase catalog against the migration assumptions, especially `checklist_runs.due_date`, `checklist_answers.photo_url`, checklist status/role enums, ledger columns/constraints, and existing RLS policies. Resolve incompatible or overlapping schedule rows and duplicate active claims before applying the index. The migration deliberately rejects unsupported schedule modes.

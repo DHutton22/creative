@@ -553,10 +553,10 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     missingFailureComments === 0 && !isSaving && !hasSaveErrors && !uploadingItemId;
 
   return (
-    <fieldset disabled={isCompleting} style={{ maxWidth: '800px', margin: '0 auto', padding: 0, border: 0, minWidth: 0 }}>
+    <fieldset className="checklist-run-shell" disabled={isCompleting}>
       {/* Header */}
-      <div style={{ ...cardStyle, padding: '20px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
+      <div className="checklist-run-header" style={{ ...cardStyle, padding: '20px', marginBottom: '16px' }}>
+        <div className="checklist-run-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
           <div>
             <h1 style={{ fontSize: '20px', fontWeight: 'bold', color: '#111827', margin: 0 }}>{template.name}</h1>
             <p style={{ color: '#6b7280', margin: '4px 0 0 0' }}>{machine?.name}</p>
@@ -569,7 +569,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '12px' }}>
+        <div className="checklist-run-operator-meta" style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <div style={{ width: '32px', height: '32px', background: BRAND_BLUE, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: '600', fontSize: '12px' }}>
               {user?.name?.charAt(0).toUpperCase() || 'U'}
@@ -620,16 +620,22 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
+      <div className="checklist-run-workspace">
       {/* Section Navigation */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto', paddingBottom: '4px' }}>
+      <nav className="checklist-run-section-navigation" aria-label="Checklist sections" style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto', paddingBottom: '4px' }}>
         {sections.map((section, idx) => {
           const sectionAnswers = section.items.filter(item => hasAnswer(answers.get(item.id)?.value)).length;
           const isComplete = sectionAnswers === section.items.length;
           const hasFailed = section.items.some(item => isFailed(item, answers.get(item.id)?.value));
+          const sectionMissingPhotos = section.items.filter((item) =>
+            item.photoRequired && !answers.get(item.id)?.photo_url).length;
 
           return (
             <button
               key={section.id}
+              type="button"
+              aria-current={currentSectionIndex === idx ? "step" : undefined}
+              className="checklist-run-section-link"
               onClick={() => setCurrentSectionIndex(idx)}
               style={{
                 padding: '8px 16px',
@@ -646,25 +652,25 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                 gap: '6px',
               }}
             >
-              {section.title}
-              {isComplete && !hasFailed && (
-                <svg style={{ width: '16px', height: '16px', color: '#22c55e' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-              )}
-              {hasFailed && (
-                <svg style={{ width: '16px', height: '16px', color: '#dc2626' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              )}
+              <span className="checklist-run-section-name">{section.title}</span>
+              <span className="checklist-run-section-status">
+                {sectionMissingPhotos > 0
+                  ? `${sectionMissingPhotos} photo${sectionMissingPhotos === 1 ? "" : "s"}`
+                  : hasFailed
+                    ? "Review"
+                    : isComplete
+                      ? "Done"
+                      : `${sectionAnswers}/${section.items.length}`}
+              </span>
             </button>
           );
         })}
-      </div>
+      </nav>
+      <section className="checklist-run-main" aria-label="Checklist progress and active section">
 
       {/* Current Section */}
       {currentSection && (
-        <div style={{ ...cardStyle, marginBottom: '16px' }}>
+        <div className="checklist-run-section-card" style={{ ...cardStyle, marginBottom: '16px' }}>
           <div style={{ padding: '20px', borderBottom: '1px solid #e2e8f0' }}>
             <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0 }}>{currentSection.title}</h2>
             {currentSection.description && (
@@ -1674,6 +1680,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
             )}
           </button>
         )}
+      </div>
+      </section>
       </div>
 
       {/* Abort Option */}

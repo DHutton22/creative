@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { compressPhoto, uploadPhotoWithProgress } from "@/lib/checklist/photo-processing";
 
 interface CameraCaptureProps {
   onCapture: (url: string) => void;
@@ -31,6 +32,8 @@ export function CameraCapture({
   const [cameras, setCameras] = useState<CameraDevice[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>("");
   const [showCameraSelect, setShowCameraSelect] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStage, setUploadStage] = useState<"compressing" | "uploading">("compressing");
   
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -168,94 +171,74 @@ export function CameraCapture({
     stopCamera();
   };
 
-  // Upload captured image
-  const uploadImage = async () => {
-    if (!capturedImage) return;
-    
+  const uploadBlob = async (image: Blob, failureMode: "idle" | "preview") => {
     setMode("uploading");
     setError(null);
+    setUploadStage("compressing");
+    setUploadProgress(0);
 
     try {
-      const response = await fetch(capturedImage);
-      const blob = await response.blob();
-      
-      const fileSizeMB = blob.size / (1024 * 1024);
-      if (fileSizeMB > maxSizeMB) {
-        setError(`Image too large. Max size is ${maxSizeMB}MB`);
-        setMode("preview");
-        return;
-      }
+      const compressed = await compressPhoto(
+        image,
+        maxSizeMB * 1024 * 1024,
+        (progress) => setUploadProgress(progress),
+      );
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) throw new Error("Your session expired. Sign in again to upload photos.");
+
+      const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const apiKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!baseUrl || !apiKey) throw new Error("Photo uploads are not configured.");
 
       const fileName = `${path}/${Date.now()}-${Math.random().toString(36).substring(7)}.jpg`;
+      setUploadStage("uploading");
+      setUploadProgress(0);
+      await uploadPhotoWithProgress({
+        baseUrl,
+        apiKey,
+        accessToken: session.access_token,
+        bucket,
+        path: fileName,
+        image: compressed,
+        onProgress: (progress) => setUploadProgress(progress),
+      });
 
-      const { data, error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(fileName, blob, {
-          contentType: "image/jpeg",
-          cacheControl: "3600",
-          upsert: false,
-        });
-
-      if (uploadError) throw uploadError;
-
-      const { data: { publicUrl } } = supabase.storage
-        .from(bucket)
-        .getPublicUrl(data.path);
-
+      const { data: { publicUrl } } = supabase.storage.from(bucket).getPublicUrl(fileName);
       setCapturedImage(publicUrl);
       onCapture(publicUrl);
       setMode("idle");
     } catch (err) {
       console.error("Upload error:", err);
       setError(err instanceof Error ? err.message : "Failed to upload image");
+      setMode(failureMode);
+    } finally {
+      setUploadProgress(null);
+    }
+  };
+
+  const uploadImage = async () => {
+    if (!capturedImage) return;
+    try {
+      const response = await fetch(capturedImage);
+      await uploadBlob(await response.blob(), "preview");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not prepare the captured photo.");
       setMode("preview");
     }
   };
 
-  // Handle file upload fallback
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.currentTarget.value = "";
     if (!file) return;
-
-    const fileSizeMB = file.size / (1024 * 1024);
-    if (fileSizeMB > maxSizeMB) {
-      setError(`File size must be less than ${maxSizeMB}MB`);
-      return;
-    }
 
     if (!file.type.startsWith("image/")) {
       setError("Please upload an image file");
       return;
     }
 
-    setError(null);
-    setMode("uploading");
-
-    try {
-      const fileExt = file.name.split(".").pop();
-      const fileName = `${path}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-
-      const { data, error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(fileName, file, {
-          cacheControl: "3600",
-          upsert: false,
-        });
-
-      if (uploadError) throw uploadError;
-
-      const { data: { publicUrl } } = supabase.storage
-        .from(bucket)
-        .getPublicUrl(data.path);
-
-      setCapturedImage(publicUrl);
-      onCapture(publicUrl);
-      setMode("idle");
-    } catch (err) {
-      console.error("Upload error:", err);
-      setError(err instanceof Error ? err.message : "Failed to upload image");
-      setMode("idle");
-    }
+    await uploadBlob(file, "idle");
   };
 
   // Retake photo
@@ -688,8 +671,21 @@ export function CameraCapture({
             animation: "spin 1s linear infinite",
           }} />
           <p style={{ fontSize: "15px", fontWeight: "600", color: "#374151", margin: 0 }}>
-            Uploading photo...
+            {uploadStage === "compressing" ? "Preparing photo..." : "Uploading photo..."}
           </p>
+          <p aria-live="polite" style={{ fontSize: "13px", color: "#6b7280", margin: "8px 0 12px" }}>
+            {uploadStage === "compressing" && uploadProgress !== null
+              ? `Compressing image ${uploadProgress}%`
+              : uploadProgress === null
+                ? "Connecting to secure storage..."
+                : `${uploadProgress}% uploaded`}
+          </p>
+          <progress
+            aria-label={uploadStage === "compressing" ? "Photo compression progress" : "Photo upload progress"}
+            max={100}
+            value={uploadProgress ?? undefined}
+            style={{ width: "min(100%, 320px)", height: "8px", accentColor: BRAND_BLUE }}
+          />
         </div>
       )}
 
