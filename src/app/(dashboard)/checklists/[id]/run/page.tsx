@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/contexts/toast-context";
 import { CameraCapture } from "@/components/ui/camera-capture";
-import Link from "next/link";
+import { Alert, Button, Textarea } from "@/components/ui";
+import { hasAnswer, hasValidFailureComment, isFailed } from "@/lib/checklist/failure";
 
 interface ChecklistRun {
   id: string;
@@ -76,6 +77,7 @@ const cardStyle: React.CSSProperties = {
 };
 
 const BRAND_BLUE = '#0057A8';
+const failureCommentsEnabled = process.env.NEXT_PUBLIC_OPERATOR_FAILURE_COMMENTS_ENABLED === "true";
 
 export default function ChecklistRunPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
@@ -87,6 +89,11 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [template, setTemplate] = useState<ChecklistTemplate | null>(null);
   const [machine, setMachine] = useState<Machine | null>(null);
   const [answers, setAnswers] = useState<Map<string, ChecklistAnswer>>(new Map());
+  const answersRef = useRef<Map<string, ChecklistAnswer>>(new Map());
+  const saveVersions = useRef(new Map<string, number>());
+  const saveQueues = useRef(new Map<string, Promise<void>>());
+  const [saveStates, setSaveStates] = useState<Map<string, "saving" | "saved" | "error">>(new Map());
+  const [pendingInputs, setPendingInputs] = useState<Set<string>>(new Set());
   // Local, uncontrolled-style drafts for text/numeric inputs so typing is not
   // interrupted by the async save + re-render cycle. Committed to the DB onBlur.
   const [inputDrafts, setInputDrafts] = useState<Map<string, string>>(new Map());
@@ -95,8 +102,10 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState("");
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
+  const completionLock = useRef(false);
+  const isSaving = pendingInputs.size > 0 || Array.from(saveStates.values()).includes("saving");
+  const hasSaveErrors = Array.from(saveStates.values()).includes("error");
   
   // Concern modal state
   const [concernItemId, setConcernItemId] = useState<string | null>(null);
@@ -145,6 +154,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       (answersData || []).forEach((a: ChecklistAnswer) => {
         answersMap.set(a.item_id, a);
       });
+      answersRef.current = answersMap;
       setAnswers(answersMap);
     } catch (err) {
       console.error("[ChecklistRun] Error loading run:", err);
@@ -155,89 +165,62 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     }
   };
 
-  const saveAnswer = async (sectionId: string, itemId: string, value: boolean | string | number | null, comment?: string, photoUrl?: string) => {
+  const saveAnswer = (sectionId: string, itemId: string, patch: Partial<Pick<ChecklistAnswer, "value" | "comment" | "photo_url">>) => {
     if (!run) return;
-    setIsSaving(true);
-
-    const existingAnswer = answers.get(itemId);
-    const answerData: {
-      run_id: string;
-      section_id: string;
-      item_id: string;
-      value: boolean | string | number | null;
-      comment: string | null;
-      photo_url: string | null;
-      answered_at: string;
-      id?: string;
-    } = {
+    const previous = answersRef.current.get(itemId);
+    const answerData: ChecklistAnswer = {
       run_id: run.id,
-      section_id: sectionId,
       item_id: itemId,
-      value,
-      comment: comment || null,
-      photo_url: photoUrl !== undefined ? (photoUrl || null) : (existingAnswer?.photo_url || null),
-      answered_at: new Date().toISOString(),
+      value: previous?.value ?? null,
+      comment: previous?.comment ?? null,
+      photo_url: previous?.photo_url ?? null,
+      ...patch,
     };
-
-    try {
-      // Save through the server endpoint. The browser Supabase client's writes
-      // are unreliable here (its auth lock can stall, so inserts/updates hang
-      // and answers/comments silently never persist). The server reads the
-      // session from cookies, so the write is authenticated and stable.
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-
-      const res = await fetch("/api/checklist-answers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        signal: controller.signal,
-        body: JSON.stringify({
-          runId: answerData.run_id,
-          sectionId: answerData.section_id,
-          itemId: answerData.item_id,
-          value: answerData.value,
-          comment: answerData.comment,
-          photoUrl: answerData.photo_url,
-        }),
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!res.ok) {
-        let description =
-          "The database rejected this answer. Please try again or contact your administrator.";
-        try {
-          const errJson = await res.json();
-          if (errJson?.error) description = errJson.error;
-        } catch {
-          // ignore parse failure, keep default message
+    answersRef.current = new Map(answersRef.current).set(itemId, answerData);
+    setAnswers(answersRef.current);
+    const version = (saveVersions.current.get(itemId) ?? 0) + 1;
+    saveVersions.current.set(itemId, version);
+    setSaveStates((previousStates) => new Map(previousStates).set(itemId, "saving"));
+    const queue = saveQueues.current.get(itemId) ?? Promise.resolve();
+    const next = queue.then(async () => {
+      try {
+        const res = await fetch("/api/checklist-answers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({
+            runId: run.id,
+            sectionId,
+            itemId,
+            value: answerData.value,
+            comment: answerData.comment,
+            photoUrl: answerData.photo_url,
+          }),
+        });
+        if (!res.ok) throw new Error(`Save failed (${res.status})`);
+        const { answer } = await res.json();
+        if (!answer) throw new Error("Server did not confirm the saved answer");
+        if (saveVersions.current.get(itemId) === version) {
+          answersRef.current = new Map(answersRef.current).set(itemId, answer);
+          setAnswers(answersRef.current);
+          setSaveStates((previousStates) => new Map(previousStates).set(itemId, "saved"));
         }
-        console.error("Error saving answer:", res.status, description);
-        showToast({ type: "error", title: "Couldn't save your answer", description });
-        setIsSaving(false);
-        return;
+      } catch (error) {
+        console.error("Error saving answer:", error);
+        if (saveVersions.current.get(itemId) === version) {
+          setSaveStates((previousStates) => new Map(previousStates).set(itemId, "error"));
+        }
       }
-
-      const { answer } = await res.json();
-
-      // Update local state with the row the server actually saved (includes id).
-      setAnswers(new Map(answers.set(itemId, (answer ?? answerData) as ChecklistAnswer)));
-    } catch (err) {
-      console.error("Error saving answer:", err);
-      showToast({
-        type: "error",
-        title: "Couldn't save",
-        description: "Something went wrong while saving. Please check your connection and try again.",
-      });
-    }
-
-    setIsSaving(false);
+    });
+    saveQueues.current.set(itemId, next);
   };
 
   const handleAnswer = (sectionId: string, itemId: string, value: boolean) => {
-    const existingAnswer = answers.get(itemId);
-    saveAnswer(sectionId, itemId, value, existingAnswer?.comment || undefined, existingAnswer?.photo_url || undefined);
+    saveAnswer(sectionId, itemId, { value });
+    if (!value && failureCommentsEnabled) {
+      requestAnimationFrame(() => document.getElementById(`failure-comment-${itemId}`)?.focus());
+    }
   };
 
   // The value shown in a text/numeric field: the local draft if the user has
@@ -255,10 +238,6 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   // could appear not to save.
   const autosaveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  const handleInputChange = (itemId: string, value: string) => {
-    setInputDrafts((prev) => new Map(prev).set(itemId, value));
-  };
-
   const handleInputChangeWithAutosave = (
     sectionId: string,
     itemId: string,
@@ -266,6 +245,9 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     value: string
   ) => {
     setInputDrafts((prev) => new Map(prev).set(itemId, value));
+    setPendingInputs((previous) => new Set(previous).add(itemId));
+    saveVersions.current.set(itemId, (saveVersions.current.get(itemId) ?? 0) + 1);
+    setSaveStates((previousStates) => new Map(previousStates).set(itemId, "saving"));
 
     const timers = autosaveTimers.current;
     const existing = timers.get(itemId);
@@ -295,24 +277,38 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
     const raw = explicitValue !== undefined ? explicitValue : inputDrafts.get(itemId);
     if (raw === undefined) return; // nothing typed since last save
-
-    const existingAnswer = answers.get(itemId);
+    setPendingInputs((previous) => {
+      const next = new Set(previous);
+      next.delete(itemId);
+      return next;
+    });
 
     if (type === "numeric") {
-      if (raw === "") return; // don't overwrite with empty
+      if (raw === "") {
+        saveAnswer(sectionId, itemId, { value: null });
+        return;
+      }
       const num = Number(raw);
-      if (Number.isNaN(num)) return;
-      if (existingAnswer && Number(existingAnswer.value) === num) return; // unchanged
-      saveAnswer(sectionId, itemId, num, existingAnswer?.comment || undefined, existingAnswer?.photo_url || undefined);
+      if (!Number.isFinite(num)) {
+        setSaveStates((previousStates) => new Map(previousStates).set(itemId, "error"));
+        return;
+      }
+      saveAnswer(sectionId, itemId, { value: num });
     } else {
-      if (raw === "") return;
-      if (existingAnswer && String(existingAnswer.value) === raw) return; // unchanged
-      saveAnswer(sectionId, itemId, raw, existingAnswer?.comment || undefined, existingAnswer?.photo_url || undefined);
+      saveAnswer(sectionId, itemId, { value: raw || null });
     }
   };
 
   const [commentingSectionId, setCommentingSectionId] = useState<string | null>(null);
   const [uploadingSectionId, setUploadingSectionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (isSaving || hasSaveErrors) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isSaving, hasSaveErrors]);
 
   const handleAddComment = (sectionId: string, itemId: string) => {
     setCommentingSectionId(sectionId);
@@ -327,41 +323,12 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
   const handlePhotoUpload = (itemId: string, photoUrl: string) => {
     if (!uploadingSectionId) return;
-    const existingAnswer = answers.get(itemId);
-    
-    // Save the photo (or removal of photo) to the answer
-    if (existingAnswer) {
-      // Update existing answer with new photo URL (or empty string to remove)
-      saveAnswer(
-        uploadingSectionId, 
-        itemId, 
-        existingAnswer.value as boolean | string | number, 
-        existingAnswer.comment || undefined, 
-        photoUrl || "" // Empty string removes the photo
-      );
-    }
-    
-    // If photo was removed (empty string), update local state immediately
-    if (!photoUrl && existingAnswer) {
-      const updatedAnswer = { ...existingAnswer, photo_url: null };
-      setAnswers(new Map(answers.set(itemId, updatedAnswer)));
-    }
+    saveAnswer(uploadingSectionId, itemId, { photo_url: photoUrl || null });
   };
 
   const handleSaveComment = () => {
     if (!commentingItemId || !commentingSectionId) return;
-    const existingAnswer = answers.get(commentingItemId);
-    // Save the comment even when the item hasn't been answered yet. Previously
-    // this bailed out when there was no existing answer, so a comment added
-    // before ticking YES/NO/entering a value was silently discarded.
-    const currentValue = (existingAnswer?.value ?? null) as boolean | string | number | null;
-    saveAnswer(
-      commentingSectionId,
-      commentingItemId,
-      currentValue,
-      commentText,
-      existingAnswer?.photo_url || undefined
-    );
+    saveAnswer(commentingSectionId, commentingItemId, { comment: commentText });
     setCommentingSectionId(null);
     setCommentingItemId(null);
     setCommentText("");
@@ -465,7 +432,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   };
 
   const handleComplete = async () => {
-    if (!run) return;
+    if (!run || !allItemsAnswered || completionLock.current) return;
+    completionLock.current = true;
     setIsCompleting(true);
 
     try {
@@ -478,6 +446,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
         title: "Couldn't submit checklist",
         description: err instanceof Error ? err.message : "Please try again.",
       });
+      completionLock.current = false;
       setIsCompleting(false);
     }
   };
@@ -510,26 +479,20 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const sections = template.json_definition?.sections || [];
   const currentSection = sections[currentSectionIndex];
   const totalItems = sections.reduce((acc, s) => acc + s.items.length, 0);
-  const answeredCount = answers.size;
+  const answeredCount = sections.reduce((count, section) =>
+    count + section.items.filter((item) => hasAnswer(answers.get(item.id)?.value)).length, 0);
   
   // Count failed items - yes_no = false, numeric = out of range
   const failedCount = sections.reduce((acc, section) => {
     return acc + section.items.filter(item => {
-      const answer = answers.get(item.id);
-      if (!answer || answer.value === null || answer.value === undefined) return false;
-      
-      const minVal = item.minValue ?? item.min_value;
-      const maxVal = item.maxValue ?? item.max_value;
-      
-      if (item.type === "yes_no") {
-        return answer.value === false;
-      } else if (item.type === "numeric" && minVal !== undefined && maxVal !== undefined) {
-        const numVal = Number(answer.value);
-        return numVal < minVal || numVal > maxVal;
-      }
-      return false;
+      return isFailed(item, answers.get(item.id)?.value);
     }).length;
   }, 0);
+  const missingFailureComments = !failureCommentsEnabled ? 0 : sections.reduce((count, section) =>
+    count + section.items.filter((item) => {
+      const answer = answers.get(item.id);
+      return isFailed(item, answer?.value) && !hasValidFailureComment(answer?.comment);
+    }).length, 0);
   
   // Count items with missing required photos
   const missingPhotos = sections.reduce((acc, section) => {
@@ -542,7 +505,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   
   const progress = totalItems > 0 ? (answeredCount / totalItems) * 100 : 0;
 
-  const allItemsAnswered = answeredCount >= totalItems && missingPhotos === 0;
+  const allItemsAnswered = answeredCount >= totalItems && missingPhotos === 0 &&
+    missingFailureComments === 0 && !isSaving && !hasSaveErrors && !uploadingItemId;
 
   return (
     <div style={{ maxWidth: '800px', margin: '0 auto' }}>
@@ -599,6 +563,11 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               ⚠️ {failedCount} item{failedCount > 1 ? 's' : ''} failed
             </p>
           )}
+          {missingFailureComments > 0 && (
+            <p role="status" style={{ color: 'var(--danger-700)', marginTop: '8px' }}>
+              {missingFailureComments} failure{missingFailureComments === 1 ? "" : "s"} need a comment
+            </p>
+          )}
           {missingPhotos > 0 && (
             <p style={{ fontSize: '12px', color: '#dc2626', margin: '8px 0 0 0' }}>
               📷 {missingPhotos} required photo{missingPhotos > 1 ? 's' : ''} missing
@@ -610,9 +579,9 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       {/* Section Navigation */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto', paddingBottom: '4px' }}>
         {sections.map((section, idx) => {
-          const sectionAnswers = section.items.filter(item => answers.has(item.id)).length;
+          const sectionAnswers = section.items.filter(item => hasAnswer(answers.get(item.id)?.value)).length;
           const isComplete = sectionAnswers === section.items.length;
-          const hasFailed = section.items.some(item => answers.get(item.id)?.value === false);
+          const hasFailed = section.items.some(item => isFailed(item, answers.get(item.id)?.value));
 
           return (
             <button
@@ -662,11 +631,11 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
           <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {currentSection.items.map((item, index) => {
               const answer = answers.get(item.id);
-              const hasAnswer = answer !== undefined && answer.value !== null && answer.value !== undefined;
+              const isAnswered = hasAnswer(answer?.value);
               
               // Determine pass/fail based on item type
               let isPassed = false;
-              let isFailed = false;
+              const itemFailed = isFailed(item, answer?.value);
               
               // Handle both legacy (min_value/max_value) and new (minValue/maxValue) formats
               const minVal = item.minValue ?? item.min_value;
@@ -674,16 +643,14 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               
               if (item.type === "yes_no") {
                 isPassed = answer?.value === true;
-                isFailed = answer?.value === false;
-              } else if (item.type === "numeric" && hasAnswer) {
+              } else if (item.type === "numeric" && isAnswered) {
                 const numVal = Number(answer?.value);
                 if (minVal !== undefined && maxVal !== undefined) {
                   isPassed = numVal >= minVal && numVal <= maxVal;
-                  isFailed = numVal < minVal || numVal > maxVal;
                 } else {
                   isPassed = true; // No range = any value is OK
                 }
-              } else if (item.type === "text" && hasAnswer) {
+              } else if (item.type === "text" && isAnswered) {
                 isPassed = true; // Text entered = complete
               }
 
@@ -693,8 +660,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                   style={{
                     padding: '16px',
                     borderRadius: '12px',
-                    border: `2px solid ${isFailed ? '#fecaca' : isPassed ? '#bbf7d0' : '#e2e8f0'}`,
-                    background: isFailed ? '#fef2f2' : isPassed ? '#f0fdf4' : 'white',
+                    border: `2px solid ${itemFailed ? '#fecaca' : isPassed ? '#bbf7d0' : '#e2e8f0'}`,
+                    background: itemFailed ? '#fef2f2' : isPassed ? '#f0fdf4' : 'white',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
@@ -702,8 +669,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                       width: '28px', 
                       height: '28px', 
                       borderRadius: '50%', 
-                      background: isPassed ? '#22c55e' : isFailed ? '#ef4444' : '#e2e8f0',
-                      color: isPassed || isFailed ? 'white' : '#6b7280',
+                      background: isPassed ? '#22c55e' : itemFailed ? '#ef4444' : '#e2e8f0',
+                      color: isPassed || itemFailed ? 'white' : '#6b7280',
                       display: 'flex', 
                       alignItems: 'center', 
                       justifyContent: 'center',
@@ -711,7 +678,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                       fontWeight: '600',
                       flexShrink: 0,
                     }}>
-                      {isPassed ? '✓' : isFailed ? '✗' : index + 1}
+                      {isPassed ? '✓' : itemFailed ? '✗' : index + 1}
                     </span>
 
                     <div style={{ flex: 1 }}>
@@ -793,9 +760,9 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                               minWidth: '120px',
                               padding: '12px',
                               borderRadius: '8px',
-                              border: isFailed ? '2px solid #ef4444' : '1px solid #e2e8f0',
-                              background: isFailed ? '#fee2e2' : 'white',
-                              color: isFailed ? '#991b1b' : '#374151',
+                              border: itemFailed ? '2px solid #ef4444' : '1px solid #e2e8f0',
+                              background: itemFailed ? '#fee2e2' : 'white',
+                              color: itemFailed ? '#991b1b' : '#374151',
                               fontWeight: '600',
                               fontSize: '14px',
                               cursor: 'pointer',
@@ -871,6 +838,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                           <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px', minWidth: '200px' }}>
                             <input
                               type="number"
+                              inputMode="decimal"
+                              aria-label={item.label || item.question || "Numeric answer"}
                               placeholder={minVal !== undefined && maxVal !== undefined 
                                 ? `${minVal} - ${maxVal}` 
                                 : "Enter value"}
@@ -961,6 +930,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <input
                             type="text"
+                            aria-label={item.label || item.question || "Text answer"}
                             placeholder="Enter response..."
                             value={getInputValue(item.id)}
                               onChange={(e) => handleInputChangeWithAutosave(currentSection.id, item.id, "text", e.target.value)}
@@ -977,7 +947,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                               padding: '12px',
                               borderRadius: '8px',
                               border: answer ? '2px solid #22c55e' : '1px solid #e2e8f0',
-                              fontSize: '14px',
+                              fontSize: '16px',
                             }}
                           />
                           {answer && (
@@ -1036,6 +1006,42 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                         </div>
                       )}
 
+                      {failureCommentsEnabled && itemFailed && (
+                        <div style={{ marginTop: '12px' }}>
+                          <Textarea
+                            id={`failure-comment-${item.id}`}
+                            label="What is wrong? (required)"
+                            value={answer?.comment ?? ""}
+                            onChange={(event) => saveAnswer(currentSection.id, item.id, { comment: event.target.value })}
+                            error={!hasValidFailureComment(answer?.comment) ? "Enter at least 3 non-whitespace characters." : undefined}
+                            onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
+                            style={{ fontSize: '16px' }}
+                          />
+                          <Button
+                            variant="outline"
+                            onClick={() => handleRaiseConcern(item.id, item.label || item.question || '')}
+                          >
+                            Raise Concern
+                          </Button>
+                        </div>
+                      )}
+                      <div aria-live="polite">
+                        {saveStates.get(item.id) === "saving" && <p>Saving...</p>}
+                        {saveStates.get(item.id) === "saved" && !pendingInputs.has(item.id) && <p>Saved</p>}
+                        {saveStates.get(item.id) === "error" && (
+                          <Alert variant="danger" title="Answer not saved">
+                            Check your connection or entry, then{" "}
+                            <Button variant="outline" onClick={() => {
+                              if (item.type === "numeric" && inputDrafts.has(item.id)) {
+                                commitInputDraft(currentSection.id, item.id, "numeric", inputDrafts.get(item.id));
+                              } else {
+                                const latest = answersRef.current.get(item.id);
+                                if (latest) saveAnswer(currentSection.id, item.id, latest);
+                              }
+                            }}>Retry</Button>
+                          </Alert>
+                        )}
+                      </div>
                       {/* Show uploaded photo */}
                       {answer?.photo_url && (
                         <div style={{ marginTop: '12px', padding: '12px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
@@ -1491,9 +1497,10 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {sections.map((section) => {
-              const unansweredItems = section.items.filter(item => !answers.has(item.id));
+              const unansweredItems = section.items.filter(item => !hasAnswer(answers.get(item.id)?.value));
               const missingPhotoItems = section.items.filter(item => item.photoRequired && (!answers.get(item.id) || !answers.get(item.id)?.photo_url));
-              if (unansweredItems.length === 0 && missingPhotoItems.length === 0) return null;
+              const missingComments = failureCommentsEnabled ? section.items.filter(item => isFailed(item, answers.get(item.id)?.value) && !hasValidFailureComment(answers.get(item.id)?.comment)) : [];
+              if (unansweredItems.length === 0 && missingPhotoItems.length === 0 && missingComments.length === 0) return null;
               return (
                 <div key={section.id}>
                   <button
@@ -1518,6 +1525,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                       {unansweredItems.length > 0 && `(${unansweredItems.length} unanswered`}
                       {unansweredItems.length > 0 && missingPhotoItems.length > 0 && ', '}
                       {missingPhotoItems.length > 0 && `${missingPhotoItems.length} photo${missingPhotoItems.length !== 1 ? 's' : ''}`}
+                      {missingComments.length > 0 && ` ${missingComments.length} failure comment${missingComments.length === 1 ? '' : 's'} needed`}
                       {(unansweredItems.length > 0 || missingPhotoItems.length > 0) && ')'}
                     </span>
                     <svg style={{ width: '16px', height: '16px', color: '#9ca3af', marginLeft: 'auto' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
