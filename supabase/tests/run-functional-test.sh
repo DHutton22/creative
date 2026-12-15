@@ -12,6 +12,14 @@ export PGPORT=54322
 export PGUSER=postgres
 export PGDATABASE=postgres
 
+node -e '
+const fs = require("node:fs");
+const cases = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+if (!Array.isArray(cases) || cases.length === 0) {
+  throw new Error("failure_cases fixture must be a non-empty array");
+}
+' supabase/tests/failure-parity-cases.json
+
 psql() {
   echo "Progress: running database command (120s timeout)" >&2
   command timeout 120 psql "$@"
