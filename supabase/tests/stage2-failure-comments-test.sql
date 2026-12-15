@@ -2,7 +2,8 @@
 \set ON_ERROR_STOP on
 \if :{?failure_cases}
 \else
-\error 'Pass the shared JSON fixture in psql variable failure_cases'
+\echo 'Pass the shared JSON fixture in psql variable failure_cases'
+\quit 3
 \endif
 
 DO $$

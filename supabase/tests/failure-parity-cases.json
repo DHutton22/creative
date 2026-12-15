@@ -170,7 +170,23 @@
   {
     "name": "optional failed item still needs failure comment",
     "item": { "type": "numeric", "required": false, "maxValue": 0 },
-    "value": -1,
+    "value": 1,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "optional item at zero maximum passes",
+    "item": { "type": "numeric", "required": false, "maxValue": 0 },
+    "value": 0,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "optional item just above zero maximum fails",
+    "item": { "type": "numeric", "required": false, "maxValue": 0 },
+    "value": 0.01,
     "comment": null,
     "expectedFailed": true,
     "expectedCommentRequired": true
