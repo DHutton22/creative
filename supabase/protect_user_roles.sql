@@ -12,7 +12,10 @@ BEGIN
   -- authorizes privileged API operations. Server-side service-role writes
   -- continue to manage accounts.
   IF auth.role() IN ('anon', 'authenticated') THEN
-    IF TG_OP = 'INSERT' AND NEW.role::text IS DISTINCT FROM 'operator' THEN
+    IF TG_OP = 'DELETE' THEN
+      RAISE EXCEPTION 'Client requests cannot delete profiles'
+        USING ERRCODE = '42501';
+    ELSIF TG_OP = 'INSERT' AND NEW.role::text IS DISTINCT FROM 'operator' THEN
       RAISE EXCEPTION 'Client-created profiles must have the operator role'
         USING ERRCODE = '42501';
     ELSIF TG_OP = 'UPDATE' AND (
@@ -23,13 +26,16 @@ BEGIN
     END IF;
   END IF;
 
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
   RETURN NEW;
 END;
 $$;
 
 DROP TRIGGER IF EXISTS protect_user_roles ON public.users;
 CREATE TRIGGER protect_user_roles
-  BEFORE INSERT OR UPDATE ON public.users
+  BEFORE INSERT OR UPDATE OR DELETE ON public.users
   FOR EACH ROW EXECUTE FUNCTION public.protect_user_roles();
 
 COMMIT;
