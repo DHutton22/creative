@@ -3,7 +3,9 @@
 \if :{?failure_cases}
 \else
 \echo 'Pass the shared JSON fixture in psql variable failure_cases'
-\quit 3
+DO $$ BEGIN
+  RAISE EXCEPTION 'Missing required failure_cases fixture';
+END $$;
 \endif
 
 DO $$

@@ -260,7 +260,7 @@ export function CameraCapture({
 
   // Retake photo
   const retake = () => {
-    setCapturedImage(null);
+    setCapturedImage(currentImageUrl || null);
     startCamera(selectedCameraId);
   };
 
@@ -734,8 +734,6 @@ export function CameraCapture({
           <div style={{ display: "flex", gap: "10px" }}>
             <button
               onClick={() => {
-                setCapturedImage(null);
-                onCapture("");
                 startCamera(selectedCameraId);
               }}
               style={{

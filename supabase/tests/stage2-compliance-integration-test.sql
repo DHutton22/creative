@@ -39,12 +39,15 @@ DECLARE
   result jsonb;
   details text;
   denied boolean := false;
+  saved jsonb;
+  first_revision uuid;
 BEGIN
   test_run_id := (public.start_checklist_run_with_compliance(
     '82000000-0000-4000-8000-000000000001',
     '83000000-0000-4000-8000-000000000001', NULL) ->> 'runId')::uuid;
-  INSERT INTO public.checklist_answers (run_id, section_id, item_id, value, comment)
-  VALUES (test_run_id, 's', 'q', 'false', '  ');
+  saved := public.stage2_save_checklist_answer(test_run_id, 's', 'q', 'false', '  ',
+    'test-photo', NULL, '86000000-0000-4000-8000-000000000001');
+  first_revision := (saved ->> 'stage2_revision')::uuid;
   BEGIN
     PERFORM public.complete_checklist_run_with_compliance(test_run_id, 'completed');
   EXCEPTION WHEN check_violation THEN
@@ -52,14 +55,42 @@ BEGIN
     denied := details LIKE 'failure_comment_required:%q%';
   END;
   IF NOT denied THEN RAISE EXCEPTION 'Missing failure comment was not rejected'; END IF;
-  UPDATE public.checklist_answers SET comment = 'Guard damaged'
-  WHERE checklist_answers.run_id = test_run_id AND item_id = 'q';
+  saved := public.stage2_save_checklist_answer(test_run_id, 's', 'q', 'false',
+    'Guard damaged', 'test-photo', first_revision, '86000000-0000-4000-8000-000000000002');
+  BEGIN
+    PERFORM public.stage2_save_checklist_answer(test_run_id, 's', 'q', 'true',
+      NULL, NULL, first_revision, '86000000-0000-4000-8000-000000000003');
+    RAISE EXCEPTION 'Stale answer was accepted';
+  EXCEPTION WHEN serialization_failure THEN
+    NULL;
+  END;
+  IF (SELECT count(*) FROM public.checklist_answers WHERE run_id = test_run_id AND item_id = 'q') <> 1
+     OR (SELECT comment FROM public.checklist_answers WHERE run_id = test_run_id AND item_id = 'q') <> 'Guard damaged'
+     OR (SELECT photo_url FROM public.checklist_answers WHERE run_id = test_run_id AND item_id = 'q') <> 'test-photo' THEN
+    RAISE EXCEPTION 'Stale save changed or duplicated the answer';
+  END IF;
   result := public.complete_checklist_run_with_compliance(test_run_id, 'completed');
   IF result -> 'run' ->> 'status' <> 'completed'
      OR result -> 'obligation' ->> 'status' NOT IN ('completed_on_time', 'completed_late') THEN
     RAISE EXCEPTION 'Completion failed to update the linked obligation: %', result;
   END IF;
   PERFORM public.complete_checklist_run_with_compliance(test_run_id, 'completed');
+  BEGIN
+    PERFORM public.stage2_save_checklist_answer(test_run_id, 's', 'q', 'true',
+      NULL, NULL, (saved ->> 'stage2_revision')::uuid, '86000000-0000-4000-8000-000000000004');
+    RAISE EXCEPTION 'Closed run accepted an answer';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  PERFORM set_config('request.jwt.claim.sub', '81000000-0000-4000-8000-000000000099', true);
+  BEGIN
+    PERFORM public.stage2_save_checklist_answer(test_run_id, 's', 'q', 'true',
+      NULL, NULL, (saved ->> 'stage2_revision')::uuid, '86000000-0000-4000-8000-000000000005');
+    RAISE EXCEPTION 'Another operator was allowed to save';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  RAISE NOTICE 'PASS: ordered saves reject stale writes, preserve fields, enforce RLS and respect completion';
 END;
 $$;
 RESET ROLE;

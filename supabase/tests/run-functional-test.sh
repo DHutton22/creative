@@ -12,13 +12,30 @@ export PGPORT=54322
 export PGUSER=postgres
 export PGDATABASE=postgres
 
+psql() {
+  echo "Progress: running database command (120s timeout)" >&2
+  command timeout 120 psql "$@"
+}
+
 stage2_test_db="stage2_failure_test_${BASHPID}"
 stage2_test_db_created=false
+stage2_race_fixtures=false
+stage2_race_log=""
 cleanup_stage2_test_db() {
   if [[ "$stage2_test_db_created" == "true" ]]; then
     psql -d postgres -v ON_ERROR_STOP=1 \
       -c "DROP DATABASE IF EXISTS \"$stage2_test_db\" WITH (FORCE)" >/dev/null
   fi
+  if [[ "$stage2_race_fixtures" == "true" ]]; then
+    echo "Cleaning up concurrent-save fixtures"
+    psql -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+DELETE FROM public.checklist_runs WHERE id = 'e4000000-0000-4000-8000-000000000001';
+DELETE FROM public.checklist_templates WHERE id = 'e3000000-0000-4000-8000-000000000001';
+DELETE FROM public.machines WHERE id = 'e2000000-0000-4000-8000-000000000001';
+DELETE FROM auth.users WHERE id = 'e1000000-0000-4000-8000-000000000001';
+SQL
+  fi
+  if [[ -n "$stage2_race_log" ]]; then rm -f -- "$stage2_race_log"; fi
 }
 trap cleanup_stage2_test_db EXIT
 
@@ -233,6 +250,10 @@ echo "Installing default-off Stage 2 failure-comment guard"
 psql -v ON_ERROR_STOP=1 \
     -f supabase/stage2_failure_comments.sql
 
+echo "Installing Stage 2 ordered answer saves"
+psql -v ON_ERROR_STOP=1 \
+    -f supabase/stage2_ordered_answer_saves.sql
+
 psql -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
 BEGIN
@@ -256,12 +277,90 @@ echo "Running Stage 2 compliance RPC integration tests"
 psql -v ON_ERROR_STOP=1 \
     -f supabase/tests/stage2-compliance-integration-test.sql
 
+echo "Testing concurrent saves in separate database sessions"
+psql -v ON_ERROR_STOP=1 -f supabase/tests/stage2-save-race-setup.sql
+stage2_race_fixtures=true
+stage2_race_log="$(mktemp)"
+echo "Progress: starting delayed stale save"
+psql -v ON_ERROR_STOP=1 >"$stage2_race_log" 2>&1 <<'SQL' &
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000001', true);
+DO $$
+DECLARE deadline timestamptz := clock_timestamp() + interval '30 seconds';
+BEGIN
+  LOOP
+    EXIT WHEN EXISTS (
+      SELECT 1 FROM public.checklist_answers
+      WHERE run_id = 'e4000000-0000-4000-8000-000000000001' AND item_id = 'q'
+    );
+    IF clock_timestamp() > deadline THEN RAISE EXCEPTION 'Timed out waiting for newer answer'; END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+END $$;
+SELECT public.stage2_save_checklist_answer('e4000000-0000-4000-8000-000000000001',
+  's', 'q', 'false', NULL, NULL, NULL, 'e5000000-0000-4000-8000-000000000001');
+COMMIT;
+SQL
+stale_pid=$!
+echo "Progress: saving the newer answer"
+if ! psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000001', true);
+SELECT public.stage2_save_checklist_answer('e4000000-0000-4000-8000-000000000001',
+  's', 'q', 'true', 'latest comment', 'latest photo', NULL, 'e5000000-0000-4000-8000-000000000002');
+COMMIT;
+SQL
+then
+  wait "$stale_pid" || true
+  exit 1
+fi
+echo "Progress: checking the delayed save was rejected"
+set +e
+wait "$stale_pid"
+stale_status=$?
+set -e
+if [[ "$stale_status" -ne 3 ]] || ! grep -q 'Answer changed since it was loaded' "$stage2_race_log"; then
+  echo "ERROR: Delayed stale save was not rejected as expected"
+  cat "$stage2_race_log"
+  exit 1
+fi
+psql -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.checklist_answers
+      WHERE run_id = 'e4000000-0000-4000-8000-000000000001' AND item_id = 'q') <> 1
+     OR NOT EXISTS (
+       SELECT 1 FROM public.checklist_answers
+       WHERE run_id = 'e4000000-0000-4000-8000-000000000001' AND item_id = 'q'
+         AND value = 'true'::jsonb AND comment = 'latest comment' AND photo_url = 'latest photo'
+     ) THEN
+    RAISE EXCEPTION 'Concurrent save did not preserve the newest answer';
+  END IF;
+  RAISE NOTICE 'PASS: concurrent sessions reject the delayed stale save';
+END $$;
+SQL
+
 # 12. Run shared TypeScript/SQL parity cases in an isolated scratch database
 echo "Running shared Stage 2 TypeScript/SQL parity cases"
 
 psql -d postgres -v ON_ERROR_STOP=1 \
     -c "CREATE DATABASE \"$stage2_test_db\""
 stage2_test_db_created=true
+echo "Checking that missing parity fixtures fail"
+set +e
+missing_fixture_output="$(psql -d "$stage2_test_db" -v ON_ERROR_STOP=1 \
+    -f supabase/tests/stage2-failure-comments-test.sql 2>&1)"
+missing_fixture_status=$?
+set -e
+if [[ "$missing_fixture_status" -ne 3 || "$missing_fixture_output" != *"Missing required failure_cases fixture"* ]]; then
+  echo "ERROR: Missing parity fixture did not produce the expected psql failure"
+  echo "$missing_fixture_output"
+  exit 1
+fi
 failure_cases="$(cat supabase/tests/failure-parity-cases.json)"
 psql -d "$stage2_test_db" -v ON_ERROR_STOP=1 -v "failure_cases=$failure_cases" \
     -f supabase/tests/stage2-failure-comments-test.sql

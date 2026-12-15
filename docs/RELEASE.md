@@ -15,7 +15,7 @@ This is a release candidate, not an approved production integration. The migrati
 
 ## Isolated validation
 
-The SQL functional test provisions a synthetic production-shaped schema in Supabase Local, applies test-only defaults and the release migration, then rolls back synthetic users, checklists, schedules, answers, and obligations:
+The SQL functional test provisions a synthetic production-shaped schema in Supabase Local and applies test-only defaults and the release migrations. Transaction tests roll back their fixtures; the concurrent-save test commits synthetic fixtures temporarily and removes them afterward.
 
 ```bash
 npx supabase@2.84.2 start --exclude edge-runtime
@@ -31,6 +31,16 @@ npm run build
 ```
 
 GitHub Actions runs those checks and the isolated database test for pull requests and pushes to `release/compliance-live`.
+
+## Stage 2 ordered answer saves (draft)
+
+The Stage 2 application requires `supabase/stage2_ordered_answer_saves.sql` after the compliance migration. It requires a valid unique index on `(run_id, item_id)` and existing RLS permissions for the operator to read and update the run and its answers. The migration adds revision and write identifiers and an invoker RPC; it does not change the compliance start or completion functions. The failure-comment guard in `supabase/stage2_failure_comments.sql` remains independently default-off.
+
+Do not deploy the Stage 2 application before its ordered-save migration. Older clients that send unversioned saves to the updated API are rejected and must refresh; direct database writers and older servers can bypass revision checks. Before rollout, inventory all writers and arrange a coordinated cutover so no legacy writer can race the new client. Confirm live schema, index, grants, RLS, API behavior and migration locking in staging, including a real authenticated multi-client test. The changes are not isolated behind a save feature flag and are not approved for production.
+
+An ambiguous save remains blocked until retry verifies the stored revision. A conflicting external write requires the operator to reload and review rather than silently overwrite it. Closing a photo upload discards its pending result; a completed storage upload may leave an unreferenced object. Browser close or reload still relies on the browser's unload confirmation.
+
+For rollback, coordinate application rollback first, including existing browser sessions and in-flight requests. Then, if separately approved, remove the `stage2_answer_revision` trigger and `stage2_save_checklist_answer` RPC; retain the new columns and historical answers until a separately reviewed cleanup. Do not remove the compliance migration or enable production flags as part of this draft.
 
 ## Required before any production rollout
 

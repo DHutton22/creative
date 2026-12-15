@@ -7,6 +7,10 @@ import { useToast } from "@/contexts/toast-context";
 import { CameraCapture } from "@/components/ui/camera-capture";
 import { Alert, Button, Textarea } from "@/components/ui";
 import { hasAnswer, hasValidFailureComment, isFailed } from "@/lib/checklist/failure";
+import { canCompleteWithSaves, OrderedAnswerSaves, type OrderedAnswer, type AnswerPatch, type AnswerTransport } from "@/lib/checklist/ordered-saves";
+import { DraftAutosave } from "@/lib/checklist/draft-autosave";
+import { installSaveNavigationGuard } from "@/lib/checklist/save-navigation";
+import { PhotoSession } from "@/lib/checklist/photo-session";
 
 interface ChecklistRun {
   id: string;
@@ -60,14 +64,37 @@ interface Machine {
   name: string;
 }
 
-interface ChecklistAnswer {
-  id?: string;
-  run_id: string;
-  item_id: string;
-  value: boolean | string | number | null;
-  comment?: string | null;
-  photo_url?: string | null;
-}
+type ChecklistAnswer = OrderedAnswer;
+
+const answerTransport: AnswerTransport = {
+  async write(answer, sectionId, writeId) {
+    const response = await fetch("/api/checklist-answers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        runId: answer.run_id, sectionId, itemId: answer.item_id, value: answer.value,
+        comment: answer.comment, photoUrl: answer.photo_url,
+        expectedRevision: answer.stage2_revision, writeId,
+      }),
+    });
+    if (!response.ok) throw new Error(`Save failed (${response.status}). Retry before leaving.`);
+    const data = await response.json();
+    if (!data.answer) throw new Error("Server did not confirm the saved answer.");
+    return data.answer;
+  },
+  async read(runId, itemId) {
+    const params = new URLSearchParams({ runId, itemId });
+    const response = await fetch(`/api/checklist-answers?${params}`, {
+      credentials: "include", cache: "no-store", signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error(`Unable to check saved answer (${response.status}).`);
+    const data = await response.json();
+    if (data.answer && !data.answer.stage2_revision) throw new Error("Ordered answer migration is not installed.");
+    return data.answer;
+  },
+};
 
 const cardStyle: React.CSSProperties = {
   background: 'white',
@@ -90,16 +117,20 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [machine, setMachine] = useState<Machine | null>(null);
   const [answers, setAnswers] = useState<Map<string, ChecklistAnswer>>(new Map());
   const answersRef = useRef<Map<string, ChecklistAnswer>>(new Map());
-  const saveVersions = useRef(new Map<string, number>());
-  const saveQueues = useRef(new Map<string, Promise<void>>());
+  const saves = useRef<OrderedAnswerSaves | null>(null);
   const [saveStates, setSaveStates] = useState<Map<string, "saving" | "saved" | "error">>(new Map());
+  const [saveErrors, setSaveErrors] = useState<Map<string, string>>(new Map());
   const [pendingInputs, setPendingInputs] = useState<Set<string>>(new Set());
+  const pendingInputsRef = useRef(new Set<string>());
+  const invalidInputsRef = useRef(new Set<string>());
   // Local, uncontrolled-style drafts for text/numeric inputs so typing is not
   // interrupted by the async save + re-render cycle. Committed to the DB onBlur.
   const [inputDrafts, setInputDrafts] = useState<Map<string, string>>(new Map());
   const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
   const [commentingItemId, setCommentingItemId] = useState<string | null>(null);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
+  const photoSession = useRef(new PhotoSession());
+  const [photoSessionId, setPhotoSessionId] = useState(0);
   const [commentText, setCommentText] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isCompleting, setIsCompleting] = useState(false);
@@ -115,23 +146,32 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [concernPhotoUrl, setConcernPhotoUrl] = useState<string | null>(null);
   const [isSubmittingConcern, setIsSubmittingConcern] = useState(false);
   const [showConcernCamera, setShowConcernCamera] = useState(false);
+  const loadGeneration = useRef(0);
 
   useEffect(() => {
-    fetchData();
+    const session = photoSession.current;
+    return () => session.cancel();
+  }, [resolvedParams.id]);
+
+  useEffect(() => {
+    const generations = loadGeneration;
+    const generation = ++generations.current;
+    const controller = new AbortController();
+    void fetchData(generation, controller);
+    return () => { generations.current++; controller.abort(); saves.current?.dispose(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedParams.id]);
 
-  const fetchData = async () => {
+  const fetchData = async (generation: number, controller: AbortController) => {
     setIsLoading(true);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
 
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(`/api/checklist-run?runId=${encodeURIComponent(resolvedParams.id)}`, {
         credentials: "include",
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
+      if (loadGeneration.current !== generation) return;
 
       if (!res.ok) {
         router.push(`/checklists/${resolvedParams.id}`);
@@ -140,6 +180,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
       const { run: runData, template: templateData, machine: machineData, answers: answersData } =
         await res.json();
+      if (loadGeneration.current !== generation) return;
 
       if (!runData || runData.status !== "in_progress") {
         router.push(`/checklists/${resolvedParams.id}`);
@@ -150,77 +191,61 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       setTemplate(templateData);
       setMachine(machineData);
 
+      const loadedAnswers: ChecklistAnswer[] = (answersData || []).map((answer: ChecklistAnswer) => ({
+        ...answer, comment: answer.comment ?? null, photo_url: answer.photo_url ?? null,
+      }));
       const answersMap = new Map<string, ChecklistAnswer>();
-      (answersData || []).forEach((a: ChecklistAnswer) => {
+      loadedAnswers.forEach((a) => {
         answersMap.set(a.item_id, a);
+      });
+      saves.current = new OrderedAnswerSaves(runData.id, loadedAnswers, answerTransport, (itemId, answer, status, error) => {
+        if (loadGeneration.current !== generation) return;
+        answersRef.current = new Map(answersRef.current).set(itemId, answer);
+        setAnswers(answersRef.current);
+        const effectiveStatus = invalidInputsRef.current.has(itemId) ? "error" :
+          pendingInputsRef.current.has(itemId) && status === "saved" ? "saving" : status;
+        setSaveStates((states) => new Map(states).set(itemId, effectiveStatus));
+        setSaveErrors((errors) => {
+          const next = new Map(errors);
+          if (error) next.set(itemId, error);
+          else next.delete(itemId);
+          return next;
+        });
       });
       answersRef.current = answersMap;
       setAnswers(answersMap);
     } catch (err) {
+      if (loadGeneration.current !== generation) return;
       console.error("[ChecklistRun] Error loading run:", err);
+      showToast({
+        type: "error", title: "Couldn't load checklist",
+        description: err instanceof Error ? err.message : "Please try again.",
+      });
       router.push(`/checklists/${resolvedParams.id}`);
       return;
     } finally {
-      setIsLoading(false);
+      clearTimeout(timeoutId);
+      if (loadGeneration.current === generation) setIsLoading(false);
     }
   };
 
-  const saveAnswer = (sectionId: string, itemId: string, patch: Partial<Pick<ChecklistAnswer, "value" | "comment" | "photo_url">>) => {
-    if (!run) return;
-    const previous = answersRef.current.get(itemId);
-    const answerData: ChecklistAnswer = {
-      run_id: run.id,
-      item_id: itemId,
-      value: previous?.value ?? null,
-      comment: previous?.comment ?? null,
-      photo_url: previous?.photo_url ?? null,
-      ...patch,
-    };
-    answersRef.current = new Map(answersRef.current).set(itemId, answerData);
-    setAnswers(answersRef.current);
-    const version = (saveVersions.current.get(itemId) ?? 0) + 1;
-    saveVersions.current.set(itemId, version);
-    setSaveStates((previousStates) => new Map(previousStates).set(itemId, "saving"));
-    const queue = saveQueues.current.get(itemId) ?? Promise.resolve();
-    const next = queue.then(async () => {
-      try {
-        const res = await fetch("/api/checklist-answers", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          signal: AbortSignal.timeout(12000),
-          body: JSON.stringify({
-            runId: run.id,
-            sectionId,
-            itemId,
-            value: answerData.value,
-            comment: answerData.comment,
-            photoUrl: answerData.photo_url,
-          }),
-        });
-        if (!res.ok) throw new Error(`Save failed (${res.status})`);
-        const { answer } = await res.json();
-        if (!answer) throw new Error("Server did not confirm the saved answer");
-        if (saveVersions.current.get(itemId) === version) {
-          answersRef.current = new Map(answersRef.current).set(itemId, answer);
-          setAnswers(answersRef.current);
-          setSaveStates((previousStates) => new Map(previousStates).set(itemId, "saved"));
-        }
-      } catch (error) {
-        console.error("Error saving answer:", error);
-        if (saveVersions.current.get(itemId) === version) {
-          setSaveStates((previousStates) => new Map(previousStates).set(itemId, "error"));
-        }
-      }
-    });
-    saveQueues.current.set(itemId, next);
+  const saveAnswer = (sectionId: string, itemId: string, patch: AnswerPatch, debounceMs = 0) => {
+    if (!run || completionLock.current || !saves.current) return;
+    saves.current.change(sectionId, itemId, patch, debounceMs);
   };
 
   const handleAnswer = (sectionId: string, itemId: string, value: boolean) => {
     saveAnswer(sectionId, itemId, { value });
-    if (!value && failureCommentsEnabled) {
-      requestAnimationFrame(() => document.getElementById(`failure-comment-${itemId}`)?.focus());
-    }
+    if (!value && failureCommentsEnabled) focusFailureComment(itemId);
+  };
+
+  const focusFailureComment = (itemId: string) => {
+    if (!failureCommentsEnabled) return;
+    requestAnimationFrame(() => {
+      const field = document.getElementById(`failure-comment-${itemId}`);
+      field?.scrollIntoView({ block: "nearest" });
+      field?.focus();
+    });
   };
 
   // The value shown in a text/numeric field: the local draft if the user has
@@ -236,7 +261,11 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   // (especially on tablets, where blur can fail to fire when tapping between
   // elements or dismissing the on-screen keyboard), which is why typed answers
   // could appear not to save.
-  const autosaveTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const autosave = useRef(new DraftAutosave());
+  useEffect(() => {
+    const drafts = autosave.current;
+    return () => drafts.dispose();
+  }, []);
 
   const handleInputChangeWithAutosave = (
     sectionId: string,
@@ -244,21 +273,13 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     type: "text" | "numeric",
     value: string
   ) => {
+    if (completionLock.current) return;
     setInputDrafts((prev) => new Map(prev).set(itemId, value));
+    pendingInputsRef.current.add(itemId);
     setPendingInputs((previous) => new Set(previous).add(itemId));
-    saveVersions.current.set(itemId, (saveVersions.current.get(itemId) ?? 0) + 1);
     setSaveStates((previousStates) => new Map(previousStates).set(itemId, "saving"));
 
-    const timers = autosaveTimers.current;
-    const existing = timers.get(itemId);
-    if (existing) clearTimeout(existing);
-    timers.set(
-      itemId,
-      setTimeout(() => {
-        timers.delete(itemId);
-        commitInputDraft(sectionId, itemId, type, value);
-      }, 900)
-    );
+    autosave.current.edit(itemId, value, (raw) => persistInputDraft(sectionId, itemId, type, raw));
   };
 
   // Persist a text/numeric draft to the database (called onBlur / Enter).
@@ -267,16 +288,13 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   // blur handler could close over a stale copy of the map, so the value the
   // user typed was silently dropped and never saved.
   const commitInputDraft = (sectionId: string, itemId: string, type: "text" | "numeric", explicitValue?: string) => {
-    // Cancel any pending debounced auto-save for this item so we don't fire
-    // two saves at once (which raced on the server).
-    const pending = autosaveTimers.current.get(itemId);
-    if (pending) {
-      clearTimeout(pending);
-      autosaveTimers.current.delete(itemId);
-    }
-
     const raw = explicitValue !== undefined ? explicitValue : inputDrafts.get(itemId);
-    if (raw === undefined) return; // nothing typed since last save
+    if (raw === undefined) return;
+    autosave.current.flush(itemId, raw, (value) => persistInputDraft(sectionId, itemId, type, value));
+  };
+
+  const persistInputDraft = (sectionId: string, itemId: string, type: "text" | "numeric", raw: string): boolean => {
+    pendingInputsRef.current.delete(itemId);
     setPendingInputs((previous) => {
       const next = new Set(previous);
       next.delete(itemId);
@@ -285,30 +303,45 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
     if (type === "numeric") {
       if (raw === "") {
+        invalidInputsRef.current.delete(itemId);
         saveAnswer(sectionId, itemId, { value: null });
-        return;
+        return true;
       }
       const num = Number(raw);
       if (!Number.isFinite(num)) {
+        invalidInputsRef.current.add(itemId);
         setSaveStates((previousStates) => new Map(previousStates).set(itemId, "error"));
-        return;
+        return false;
       }
+      invalidInputsRef.current.delete(itemId);
       saveAnswer(sectionId, itemId, { value: num });
+      const item = template?.json_definition.sections
+        .flatMap((section) => section.items).find((candidate) => candidate.id === itemId);
+      if (item && isFailed(item, num)) focusFailureComment(itemId);
     } else {
       saveAnswer(sectionId, itemId, { value: raw || null });
     }
+    return true;
   };
 
   const [commentingSectionId, setCommentingSectionId] = useState<string | null>(null);
   const [uploadingSectionId, setUploadingSectionId] = useState<string | null>(null);
 
+  const navigationBlocked = useRef(false);
+  const navigationMarker = useRef<string | null>(null);
   useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (isSaving || hasSaveErrors) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [isSaving, hasSaveErrors]);
+    navigationBlocked.current = isSaving || hasSaveErrors || !!uploadingItemId || !!commentingItemId || isCompleting;
+  }, [isSaving, hasSaveErrors, uploadingItemId, commentingItemId, isCompleting]);
+
+  useEffect(() => {
+    const isBlocked = () => navigationBlocked.current || pendingInputsRef.current.size > 0 ||
+      invalidInputsRef.current.size > 0 || !!saves.current?.isBlocked() || completionLock.current;
+    const marker = navigationMarker.current ?? crypto.randomUUID();
+    navigationMarker.current = marker;
+    return installSaveNavigationGuard(window, document, marker, isBlocked, () => {
+      showToast({ type: "error", title: "Finish saving before leaving", description: "Wait for saves or retry failed answers." });
+    });
+  }, [showToast]);
 
   const handleAddComment = (sectionId: string, itemId: string) => {
     setCommentingSectionId(sectionId);
@@ -317,6 +350,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   };
 
   const handleAddPhoto = (sectionId: string, itemId: string) => {
+    setPhotoSessionId(photoSession.current.begin());
     setUploadingSectionId(sectionId);
     setUploadingItemId(itemId);
   };
@@ -432,7 +466,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   };
 
   const handleComplete = async () => {
-    if (!run || !allItemsAnswered || completionLock.current) return;
+    if (!run || !canCompleteWithSaves(allItemsAnswered, completionLock.current,
+      pendingInputsRef.current.size, invalidInputsRef.current.size, saves.current)) return;
     completionLock.current = true;
     setIsCompleting(true);
 
@@ -452,7 +487,14 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   };
 
   const handleAbort = async () => {
-    if (!run || !confirm("Are you sure you want to abort this checklist? This cannot be undone.")) return;
+    if (!run || navigationBlocked.current || pendingInputsRef.current.size > 0 ||
+        invalidInputsRef.current.size > 0 || saves.current?.isBlocked() || completionLock.current) {
+      showToast({ type: "error", title: "Finish saving before aborting" });
+      return;
+    }
+    if (!confirm("Are you sure you want to abort this checklist? This cannot be undone.")) return;
+    completionLock.current = true;
+    setIsCompleting(true);
 
     try {
       await updateRunStatus("aborted");
@@ -464,6 +506,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
         title: "Couldn't abort checklist",
         description: err instanceof Error ? err.message : "Please try again.",
       });
+      completionLock.current = false;
+      setIsCompleting(false);
     }
   };
 
@@ -509,7 +553,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     missingFailureComments === 0 && !isSaving && !hasSaveErrors && !uploadingItemId;
 
   return (
-    <div style={{ maxWidth: '800px', margin: '0 auto' }}>
+    <fieldset disabled={isCompleting} style={{ maxWidth: '800px', margin: '0 auto', padding: 0, border: 0, minWidth: 0 }}>
       {/* Header */}
       <div style={{ ...cardStyle, padding: '20px', marginBottom: '16px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
@@ -657,6 +701,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               return (
                 <div
                   key={item.id}
+                  id={`checklist-item-${item.id}`}
+                  tabIndex={-1}
                   style={{
                     padding: '16px',
                     borderRadius: '12px',
@@ -1012,7 +1058,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                             id={`failure-comment-${item.id}`}
                             label="What is wrong? (required)"
                             value={answer?.comment ?? ""}
-                            onChange={(event) => saveAnswer(currentSection.id, item.id, { comment: event.target.value })}
+                            onChange={(event) => saveAnswer(currentSection.id, item.id, { comment: event.target.value }, 400)}
+                            onBlur={() => saves.current?.flush(item.id)}
                             error={!hasValidFailureComment(answer?.comment) ? "Enter at least 3 non-whitespace characters." : undefined}
                             onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
                             style={{ fontSize: '16px' }}
@@ -1030,14 +1077,12 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                         {saveStates.get(item.id) === "saved" && !pendingInputs.has(item.id) && <p>Saved</p>}
                         {saveStates.get(item.id) === "error" && (
                           <Alert variant="danger" title="Answer not saved">
-                            Check your connection or entry, then{" "}
+                            {saveErrors.get(item.id) ?? "Check your connection or entry."}{" "}
                             <Button variant="outline" onClick={() => {
                               if (item.type === "numeric" && inputDrafts.has(item.id)) {
                                 commitInputDraft(currentSection.id, item.id, "numeric", inputDrafts.get(item.id));
-                              } else {
-                                const latest = answersRef.current.get(item.id);
-                                if (latest) saveAnswer(currentSection.id, item.id, latest);
                               }
+                              if (!invalidInputsRef.current.has(item.id)) void saves.current?.retry(item.id);
                             }}>Retry</Button>
                           </Alert>
                         )}
@@ -1224,7 +1269,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                 </p>
               </div>
               <button
-                onClick={() => { setUploadingItemId(null); setUploadingSectionId(null); }}
+                onClick={() => { photoSession.current.cancel(); setUploadingItemId(null); setUploadingSectionId(null); }}
                 style={{
                   width: '36px',
                   height: '36px',
@@ -1248,8 +1293,10 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
             <div style={{ padding: '20px' }}>
               <CameraCapture
                 onCapture={(url) => {
+                  if (!photoSession.current.isCurrent(photoSessionId)) return;
                   handlePhotoUpload(uploadingItemId, url);
                   if (url) {
+                    photoSession.current.cancel();
                     setUploadingItemId(null);
                     setUploadingSectionId(null);
                   }
@@ -1500,7 +1547,9 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               const unansweredItems = section.items.filter(item => !hasAnswer(answers.get(item.id)?.value));
               const missingPhotoItems = section.items.filter(item => item.photoRequired && (!answers.get(item.id) || !answers.get(item.id)?.photo_url));
               const missingComments = failureCommentsEnabled ? section.items.filter(item => isFailed(item, answers.get(item.id)?.value) && !hasValidFailureComment(answers.get(item.id)?.comment)) : [];
-              if (unansweredItems.length === 0 && missingPhotoItems.length === 0 && missingComments.length === 0) return null;
+              const attentionItems = section.items.filter((item) =>
+                unansweredItems.includes(item) || missingPhotoItems.includes(item) || missingComments.includes(item));
+              if (attentionItems.length === 0) return null;
               return (
                 <div key={section.id}>
                   <button
@@ -1532,6 +1581,29 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
                     </svg>
                   </button>
+                  {attentionItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setCurrentSectionIndex(sections.indexOf(section));
+                        requestAnimationFrame(() => {
+                          const target = document.getElementById(`checklist-item-${item.id}`);
+                          target?.scrollIntoView({ block: "center" });
+                          target?.focus();
+                        });
+                      }}
+                      style={{
+                        margin: "6px 0 0 18px", padding: "4px 8px", border: 0,
+                        background: "transparent", color: BRAND_BLUE, textAlign: "left",
+                        textDecoration: "underline", cursor: "pointer",
+                      }}
+                    >
+                      Go to {item.label || item.question || "checklist item"}
+                      {missingComments.includes(item) ? " — failure comment needed" :
+                        missingPhotoItems.includes(item) ? " — photo required" : " — unanswered"}
+                    </button>
+                  ))}
                 </div>
               );
             })}
@@ -1620,6 +1692,6 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
           Abort Checklist
         </button>
       </div>
-    </div>
+    </fieldset>
   );
 }
