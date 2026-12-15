@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { Lightbulb } from "lucide-react";
+import { Button } from "./button";
+import { cn } from "@/lib/utils";
 
 interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -21,7 +23,33 @@ interface EmptyStateProps {
   variant?: "default" | "compact";
 }
 
-const BRAND_BLUE = "#0057A8";
+function EmptyStateAction({
+  action,
+  primary = false,
+}: {
+  action: NonNullable<EmptyStateProps["action"]>;
+  primary?: boolean;
+}) {
+  if (action.href) {
+    return (
+      <Link
+        href={action.href}
+        className={cn("empty-state-action", primary && "empty-state-action-primary")}
+      >
+        {action.label}
+      </Link>
+    );
+  }
+
+  return (
+    <Button
+      variant={primary ? "primary" : "outline"}
+      onClick={action.onClick}
+    >
+      {action.label}
+    </Button>
+  );
+}
 
 export function EmptyState({
   icon,
@@ -33,96 +61,6 @@ export function EmptyState({
   variant = "default",
 }: EmptyStateProps) {
   const isCompact = variant === "compact";
-
-  const ActionButton = ({ action: a, primary }: { action: NonNullable<EmptyStateProps["action"]>; primary?: boolean }) => {
-    const style: React.CSSProperties = primary
-      ? {
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "8px",
-          padding: "12px 24px",
-          background: BRAND_BLUE,
-          color: "white",
-          borderRadius: "10px",
-          fontWeight: 600,
-          fontSize: "14px",
-          textDecoration: "none",
-          border: "none",
-          cursor: "pointer",
-          transition: "transform 0.15s, box-shadow 0.15s",
-        }
-      : {
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "8px",
-          padding: "12px 24px",
-          background: "white",
-          color: "#374151",
-          border: "2px solid #e2e8f0",
-          borderRadius: "10px",
-          fontWeight: 500,
-          fontSize: "14px",
-          textDecoration: "none",
-          cursor: "pointer",
-          transition: "border-color 0.15s, background 0.15s",
-        };
-
-    if (a.href) {
-      return (
-        <Link
-          href={a.href}
-          style={style}
-          onMouseEnter={(e) => {
-            if (primary) {
-              e.currentTarget.style.boxShadow = "0 4px 12px rgba(0, 87, 168, 0.3)";
-              e.currentTarget.style.transform = "translateY(-1px)";
-            } else {
-              e.currentTarget.style.borderColor = BRAND_BLUE;
-              e.currentTarget.style.background = "#eff6ff";
-            }
-          }}
-          onMouseLeave={(e) => {
-            if (primary) {
-              e.currentTarget.style.boxShadow = "none";
-              e.currentTarget.style.transform = "translateY(0)";
-            } else {
-              e.currentTarget.style.borderColor = "#e2e8f0";
-              e.currentTarget.style.background = "white";
-            }
-          }}
-        >
-          {a.label}
-        </Link>
-      );
-    }
-
-    return (
-      <button
-        onClick={a.onClick}
-        style={style}
-        onMouseEnter={(e) => {
-          if (primary) {
-            e.currentTarget.style.boxShadow = "0 4px 12px rgba(0, 87, 168, 0.3)";
-            e.currentTarget.style.transform = "translateY(-1px)";
-          } else {
-            e.currentTarget.style.borderColor = BRAND_BLUE;
-            e.currentTarget.style.background = "#eff6ff";
-          }
-        }}
-        onMouseLeave={(e) => {
-          if (primary) {
-            e.currentTarget.style.boxShadow = "none";
-            e.currentTarget.style.transform = "translateY(0)";
-          } else {
-            e.currentTarget.style.borderColor = "#e2e8f0";
-            e.currentTarget.style.background = "white";
-          }
-        }}
-      >
-        {a.label}
-      </button>
-    );
-  };
 
   return (
     <div
@@ -254,8 +192,8 @@ export function EmptyState({
             animation: "fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards",
           }}
         >
-          {action && <ActionButton action={action} primary />}
-          {secondaryAction && <ActionButton action={secondaryAction} />}
+          {action && <EmptyStateAction action={action} primary />}
+          {secondaryAction && <EmptyStateAction action={secondaryAction} />}
         </div>
       )}
     </div>

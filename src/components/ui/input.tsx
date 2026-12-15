@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef } from "react";
+import { forwardRef, useId } from "react";
 import { cn } from "@/lib/utils";
 
 export interface InputProps
@@ -23,11 +23,22 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
       leftIcon,
       rightIcon,
       id,
+      "aria-describedby": ariaDescribedBy,
+      "aria-invalid": ariaInvalid,
       ...props
     },
     ref
   ) => {
-    const inputId = id || label?.toLowerCase().replace(/\s+/g, "-");
+    const generatedId = useId();
+    const inputId = id ?? generatedId;
+    const errorId = `${inputId}-error`;
+    const helperId = `${inputId}-help`;
+    const describedBy = [
+      ariaDescribedBy,
+      error ? errorId : helperText ? helperId : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     return (
       <div className="w-full">
@@ -49,8 +60,10 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             id={inputId}
             type={type}
+            aria-invalid={error ? true : ariaInvalid}
+            aria-describedby={describedBy || undefined}
             className={cn(
-              "w-full px-4 py-2.5 bg-white border rounded-lg text-foreground placeholder:text-foreground-muted transition-colors",
+              "w-full min-h-[44px] px-4 py-2.5 bg-white border rounded-lg text-foreground placeholder:text-foreground-muted transition-colors",
               "focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent",
               "disabled:bg-background-secondary disabled:cursor-not-allowed",
               error
@@ -68,9 +81,15 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
-        {error && <p className="mt-1.5 text-sm text-danger">{error}</p>}
+        {error && (
+          <p id={errorId} className="mt-1.5 text-sm text-danger">
+            {error}
+          </p>
+        )}
         {helperText && !error && (
-          <p className="mt-1.5 text-sm text-foreground-muted">{helperText}</p>
+          <p id={helperId} className="mt-1.5 text-sm text-foreground-muted">
+            {helperText}
+          </p>
         )}
       </div>
     );
