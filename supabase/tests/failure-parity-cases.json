@@ -1,0 +1,178 @@
+[
+  {
+    "name": "yes no false is failed with missing comment",
+    "item": { "type": "yes_no" },
+    "value": false,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "yes no true passes",
+    "item": { "type": "yes_no" },
+    "value": true,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "yes no failure with valid comment",
+    "item": { "type": "yes_no" },
+    "value": false,
+    "comment": "Fault found",
+    "expectedFailed": true,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "numeric minimum boundary passes",
+    "item": { "type": "numeric", "minValue": 1, "maxValue": 5 },
+    "value": 1,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "numeric maximum boundary passes",
+    "item": { "type": "numeric", "minValue": 1, "maxValue": 5 },
+    "value": 5,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "numeric below minimum fails",
+    "item": { "type": "numeric", "minValue": 1, "maxValue": 5 },
+    "value": 0,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "numeric above maximum fails",
+    "item": { "type": "numeric", "minValue": 1, "maxValue": 5 },
+    "value": 6,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "single minimum violation fails",
+    "item": { "type": "numeric", "minValue": 2 },
+    "value": 1,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "single minimum value passes",
+    "item": { "type": "numeric", "minValue": 2 },
+    "value": 2,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "single maximum violation fails",
+    "item": { "type": "numeric", "maxValue": 5 },
+    "value": 6,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "single maximum value passes",
+    "item": { "type": "numeric", "maxValue": 5 },
+    "value": 5,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "zero inside negative numeric range passes",
+    "item": { "type": "numeric", "minValue": -1, "maxValue": 1 },
+    "value": 0,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "negative value below minimum fails",
+    "item": { "type": "numeric", "minValue": -1 },
+    "value": -2,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "numeric string above maximum fails",
+    "item": { "type": "numeric", "maxValue": 5 },
+    "value": "6",
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "numeric string inside range passes",
+    "item": { "type": "numeric", "minValue": 1, "maxValue": 5 },
+    "value": "2",
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "null numeric value is unanswered",
+    "item": { "type": "numeric", "minValue": 1 },
+    "value": null,
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "blank numeric string is unanswered",
+    "item": { "type": "numeric", "minValue": 1 },
+    "value": "",
+    "comment": null,
+    "expectedFailed": false,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "failed answer with blank comment needs comment",
+    "item": { "type": "numeric", "minValue": 1 },
+    "value": 0,
+    "comment": "",
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "failed answer with whitespace comment needs comment",
+    "item": { "type": "numeric", "minValue": 1 },
+    "value": 0,
+    "comment": " \t\n ",
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "failed answer with two non-whitespace characters needs comment",
+    "item": { "type": "numeric", "minValue": 1 },
+    "value": 0,
+    "comment": "a b",
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  },
+  {
+    "name": "failed answer with three non-whitespace characters has comment",
+    "item": { "type": "numeric", "minValue": 1 },
+    "value": 0,
+    "comment": "a b c",
+    "expectedFailed": true,
+    "expectedCommentRequired": false
+  },
+  {
+    "name": "optional failed item still needs failure comment",
+    "item": { "type": "numeric", "required": false, "maxValue": 0 },
+    "value": -1,
+    "comment": null,
+    "expectedFailed": true,
+    "expectedCommentRequired": true
+  }
+]

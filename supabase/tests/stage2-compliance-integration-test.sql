@@ -22,6 +22,10 @@ INSERT INTO public.compliance_schedule_machines (id, schedule_version_id, machin
 VALUES ('85000000-0000-4000-8000-000000000001', '84000000-0000-4000-8000-000000000001',
   '83000000-0000-4000-8000-000000000001', (now() AT TIME ZONE 'Europe/London')::date);
 
+UPDATE public.stage2_feature_settings
+SET enabled = true, updated_at = now()
+WHERE name = 'require_failure_comments';
+
 SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claim.role', 'service_role', true);
 SELECT public.generate_compliance_obligations((now() AT TIME ZONE 'Europe/London')::date, (now() AT TIME ZONE 'Europe/London')::date);

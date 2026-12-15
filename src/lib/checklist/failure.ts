@@ -2,6 +2,7 @@ export const MIN_FAILURE_COMMENT_CHARACTERS = 3;
 
 export interface FailureItem {
   type: "yes_no" | "numeric" | "text";
+  required?: boolean;
   minValue?: number;
   maxValue?: number;
   min_value?: number;
@@ -21,13 +22,21 @@ export function isFailed(item: FailureItem, value: AnswerValue | undefined): boo
   if (item.type !== "numeric") return false;
   const min = item.minValue ?? item.min_value;
   const max = item.maxValue ?? item.max_value;
-  if (min === undefined || max === undefined) return false;
   const numeric = Number(value);
-  return Number.isFinite(numeric) && (numeric < min || numeric > max);
+  return Number.isFinite(numeric) &&
+    ((min !== undefined && numeric < min) || (max !== undefined && numeric > max));
 }
 
 export function hasValidFailureComment(comment: string | null | undefined): boolean {
   return typeof comment === "string" &&
     Array.from(comment).filter((character) => !/\s/u.test(character)).length >=
       MIN_FAILURE_COMMENT_CHARACTERS;
+}
+
+export function isFailureCommentRequired(
+  item: FailureItem,
+  value: AnswerValue | undefined,
+  comment: string | null | undefined
+): boolean {
+  return isFailed(item, value) && !hasValidFailureComment(comment);
 }

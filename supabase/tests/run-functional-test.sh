@@ -12,6 +12,16 @@ export PGPORT=54322
 export PGUSER=postgres
 export PGDATABASE=postgres
 
+stage2_test_db="stage2_failure_test_${BASHPID}"
+stage2_test_db_created=false
+cleanup_stage2_test_db() {
+  if [[ "$stage2_test_db_created" == "true" ]]; then
+    psql -d postgres -v ON_ERROR_STOP=1 \
+      -c "DROP DATABASE IF EXISTS \"$stage2_test_db\" WITH (FORCE)" >/dev/null
+  fi
+}
+trap cleanup_stage2_test_db EXIT
+
 echo "=========================================="
 echo "Creative Composites Compliance Validation"
 echo "=========================================="
@@ -217,12 +227,45 @@ psql -v ON_ERROR_STOP=1 \
 
 echo "Compliance release migration loaded"
 
-# 9. Run functional transaction tests
+# 9. Install the default-off Stage 2 guard in the isolated database
+echo "Installing default-off Stage 2 failure-comment guard"
+
+psql -v ON_ERROR_STOP=1 \
+    -f supabase/stage2_failure_comments.sql
+
+psql -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT enabled FROM public.stage2_feature_settings
+      WHERE name = 'require_failure_comments') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Stage 2 failure-comment enforcement must default off';
+  END IF;
+END
+$$;
+SQL
+
+# 10. Run functional transaction tests with the Stage 2 guard disabled
 echo "Running compliance functional transaction tests"
 
 psql -v ON_ERROR_STOP=1 \
     -f supabase/tests/compliance-functional-test.sql
 
+# 11. Exercise the compliance RPC with failure-comment enforcement enabled
+echo "Running Stage 2 compliance RPC integration tests"
+
+psql -v ON_ERROR_STOP=1 \
+    -f supabase/tests/stage2-compliance-integration-test.sql
+
+# 12. Run shared TypeScript/SQL parity cases in an isolated scratch database
+echo "Running shared Stage 2 TypeScript/SQL parity cases"
+
+psql -d postgres -v ON_ERROR_STOP=1 \
+    -c "CREATE DATABASE \"$stage2_test_db\""
+stage2_test_db_created=true
+failure_cases="$(cat supabase/tests/failure-parity-cases.json)"
+psql -d "$stage2_test_db" -v ON_ERROR_STOP=1 -v "failure_cases=$failure_cases" \
+    -f supabase/tests/stage2-failure-comments-test.sql
+
 echo "=========================================="
-echo "COMPLIANCE VALIDATION COMPLETED"
+echo "COMPLIANCE AND STAGE 2 DATABASE VALIDATION COMPLETED"
 echo "=========================================="
