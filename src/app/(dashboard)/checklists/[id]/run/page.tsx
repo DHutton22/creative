@@ -134,6 +134,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [commentText, setCommentText] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
+  const completionHeading = useRef<HTMLHeadingElement>(null);
   const completionLock = useRef(false);
   const isSaving = pendingInputs.size > 0 || Array.from(saveStates.values()).includes("saving");
   const hasSaveErrors = Array.from(saveStates.values()).includes("error");
@@ -147,6 +149,10 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [isSubmittingConcern, setIsSubmittingConcern] = useState(false);
   const [showConcernCamera, setShowConcernCamera] = useState(false);
   const loadGeneration = useRef(0);
+
+  useEffect(() => {
+    if (isCompleted) completionHeading.current?.focus();
+  }, [isCompleted]);
 
   useEffect(() => {
     const session = photoSession.current;
@@ -473,7 +479,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
     try {
       await updateRunStatus("completed");
-      router.push(`/checklists/${run.id}`);
+      setIsCompleted(true);
+      setIsCompleting(false);
     } catch (err) {
       console.error("Error completing checklist:", err);
       showToast({
@@ -517,6 +524,27 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
         <div style={{ height: '32px', background: '#f3f4f6', borderRadius: '8px', width: '200px', marginBottom: '24px' }} />
         <div style={{ ...cardStyle, height: '400px' }} />
       </div>
+    );
+  }
+
+  if (isCompleted) {
+    return (
+      <section style={{ ...cardStyle, maxWidth: '600px', margin: '0 auto', padding: '24px' }}>
+        <h1 ref={completionHeading} tabIndex={-1} style={{ fontSize: '24px', margin: '0 0 12px' }}>
+          Checklist completed
+        </h1>
+        <p>{template.name}{machine ? ` — ${machine.name}` : ''}</p>
+        <p>Inspection reference: <strong style={{ overflowWrap: 'anywhere' }}>{run.id}</strong></p>
+        {run.job_number && <p>Job number: <strong>{run.job_number}</strong></p>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '24px' }}>
+          <Button type="button" onClick={() => router.push(`/checklists/${run.id}`)}>
+            View completed checklist
+          </Button>
+          <Button type="button" variant="secondary" onClick={() => router.push('/checklists')}>
+            Back to checklists
+          </Button>
+        </div>
+      </section>
     );
   }
 
@@ -599,7 +627,10 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
             <span style={{ fontSize: '12px', fontWeight: '500', color: '#6b7280' }}>Progress</span>
             <span style={{ fontSize: '12px', fontWeight: '500', color: '#6b7280' }}>{answeredCount} / {totalItems}</span>
           </div>
-          <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+          <div role="progressbar" aria-label="Checklist answers completed" aria-valuemin={0}
+            aria-valuemax={totalItems || 1} aria-valuenow={answeredCount}
+            aria-valuetext={`${answeredCount} of ${totalItems} answers completed`}
+            style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
             <div style={{ height: '100%', background: BRAND_BLUE, width: `${progress}%`, transition: 'width 0.3s' }} />
           </div>
           {failedCount > 0 && (
@@ -1565,6 +1596,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                       alignItems: 'center',
                       gap: '8px',
                       padding: '8px 12px',
+                      minHeight: '44px',
                       background: 'white',
                       border: '1px solid #e2e8f0',
                       borderRadius: '6px',
@@ -1600,7 +1632,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                         });
                       }}
                       style={{
-                        margin: "6px 0 0 18px", padding: "4px 8px", border: 0,
+                        margin: "6px 0 0 18px", padding: "4px 8px", minHeight: "44px", border: 0,
                         background: "transparent", color: BRAND_BLUE, textAlign: "left",
                         textDecoration: "underline", cursor: "pointer",
                       }}
