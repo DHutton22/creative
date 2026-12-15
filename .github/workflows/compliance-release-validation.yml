@@ -34,6 +34,9 @@ jobs:
       - name: Test compliance dashboard calculations
         run: npm run test:compliance
 
+      - name: Test administrator password authorization
+        run: npm run test:auth
+
       - name: Build application
         run: npm run build
 

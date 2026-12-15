@@ -43,3 +43,9 @@ GitHub Actions runs those checks and the isolated database test for pull request
 7. Confirm the production backup, migration approval, authorized operators, feature-flag owner, monitoring/alerting, and a rollback plan before a separately approved production release.
 
 The production dashboard requires a trusted service-role key and an authenticated admin/supervisor/quality/maintenance session. Never expose the service-role key to the browser or enable reporting without verifying production role policies.
+
+## Administrator password resets
+
+The login page directs users to an administrator. Administrators can set a new password in user management; the server verifies the signed-in user and checks their `public.users.role` before using the service-role API. The unused `send-credentials` endpoint was removed: it sent recovery links to a nonexistent `/reset-password` page.
+
+Repository SQL includes historical policies allowing users to insert or update their own profiles, potentially including `role`. The current production policies and grants have not been verified. Before relying on the administrator check, review the live policies, grants, existing user roles, profile triggers, and all role-management paths. Apply `supabase/protect_user_roles.sql` separately to an isolated staging project, then verify ordinary users cannot create or promote an administrator or change another user's password, while server-side administrator resets and signup continue to work. Review compatibility and rollback before any separately approved production migration; this PR does not apply it. If production grants expose other privileged paths, restrict those as well. Until that review and migration, the application cannot guarantee that an ordinary user cannot gain administrator privileges.

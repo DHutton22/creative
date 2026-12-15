@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:auth": "node --test tests/admin-password-authorization.test.mjs",
     "test:compliance": "node --experimental-strip-types --test src/lib/checklist-compliance/*.test.ts",
     "deploy": "vercel --prod --yes"
   },

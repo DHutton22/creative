@@ -230,9 +230,19 @@ export default function AdminUsersPage() {
 
   const generatePassword = () => {
     const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%";
+    if (!globalThis.crypto?.getRandomValues) {
+      setError("Secure password generation is unavailable in this browser.");
+      return;
+    }
+
+    const maximum = 256 - (256 % chars.length);
     let password = "";
-    for (let i = 0; i < 12; i++) {
-      password += chars.charAt(Math.floor(Math.random() * chars.length));
+    while (password.length < 12) {
+      const randomBytes = crypto.getRandomValues(new Uint8Array(16));
+      for (const byte of randomBytes) {
+        if (byte < maximum) password += chars[byte % chars.length];
+        if (password.length === 12) break;
+      }
     }
     setFormData({ ...formData, password });
   };
