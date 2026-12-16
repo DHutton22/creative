@@ -1,6 +1,57 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 
+type Relation<T> = T | T[] | null;
+
+function firstRelation<T>(value: Relation<T>): T | null {
+  return Array.isArray(value) ? value[0] ?? null : value;
+}
+
+interface ReportRun {
+  id: string;
+  status: string;
+  started_at: string;
+  completed_at: string | null;
+  user_id: string | null;
+  machine_id: string | null;
+  machines: Relation<{ id: string; name: string }>;
+  users: Relation<{
+    id: string;
+    name: string | null;
+    email: string | null;
+    role: string | null;
+  }>;
+  checklist_templates: Relation<{ name: string }>;
+}
+
+interface FailedAnswer {
+  checklist_runs: Relation<{
+    user_id: string | null;
+    machine_id: string | null;
+    started_at: string;
+  }>;
+}
+
+interface UserStats {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  completedChecklists: number;
+  inProgressChecklists: number;
+  failedChecks: number;
+  lastActive: string | null;
+}
+
+interface MachineStats {
+  id: string;
+  name: string;
+  completedChecklists: number;
+  totalRuns: number;
+  failedChecks: number;
+  compliance: number;
+}
+
 export async function GET(request: Request) {
   const supabase = await createClient();
   
@@ -78,18 +129,19 @@ export async function GET(request: Request) {
     .gte("checklist_runs.started_at", startDate.toISOString());
 
   // Aggregate user stats
-  const userMap = new Map();
+  const userMap = new Map<string, UserStats>();
   
-  (runs || []).forEach((run: any) => {
-    if (!run.users) return;
-    const userId = run.users.id;
+  (runs || []).forEach((run: ReportRun) => {
+    const user = firstRelation(run.users);
+    if (!user) return;
+    const userId = user.id;
     
     if (!userMap.has(userId)) {
       userMap.set(userId, {
         id: userId,
-        name: run.users.name || "Unknown",
-        email: run.users.email || "",
-        role: run.users.role || "operator",
+        name: user.name || "Unknown",
+        email: user.email || "",
+        role: user.role || "operator",
         completedChecklists: 0,
         inProgressChecklists: 0,
         failedChecks: 0,
@@ -98,6 +150,7 @@ export async function GET(request: Request) {
     }
     
     const stats = userMap.get(userId);
+    if (!stats) return;
     if (run.status === "completed") {
       stats.completedChecklists++;
     } else if (run.status === "in_progress") {
@@ -111,28 +164,30 @@ export async function GET(request: Request) {
   });
 
   // Add failed checks to users
-  (failedAnswersData || []).forEach((answer: any) => {
-    const userId = answer.checklist_runs?.user_id;
+  (failedAnswersData || []).forEach((answer: FailedAnswer) => {
+    const userId = firstRelation(answer.checklist_runs)?.user_id;
     if (userId && userMap.has(userId)) {
-      userMap.get(userId).failedChecks++;
+      const stats = userMap.get(userId);
+      if (stats) stats.failedChecks++;
     }
   });
 
   const userStats = Array.from(userMap.values()).sort(
-    (a: any, b: any) => b.completedChecklists - a.completedChecklists
+    (a, b) => b.completedChecklists - a.completedChecklists
   );
 
   // Aggregate machine stats
-  const machineMap = new Map();
+  const machineMap = new Map<string, MachineStats>();
   
-  (runs || []).forEach((run: any) => {
-    if (!run.machines) return;
-    const machineId = run.machines.id;
+  (runs || []).forEach((run: ReportRun) => {
+    const machine = firstRelation(run.machines);
+    if (!machine) return;
+    const machineId = machine.id;
     
     if (!machineMap.has(machineId)) {
       machineMap.set(machineId, {
         id: machineId,
-        name: run.machines.name,
+        name: machine.name,
         completedChecklists: 0,
         totalRuns: 0,
         failedChecks: 0,
@@ -141,6 +196,7 @@ export async function GET(request: Request) {
     }
     
     const stats = machineMap.get(machineId);
+    if (!stats) return;
     stats.totalRuns++;
     if (run.status === "completed") {
       stats.completedChecklists++;
@@ -148,10 +204,11 @@ export async function GET(request: Request) {
   });
 
   // Add failed checks to machines
-  (failedAnswersData || []).forEach((answer: any) => {
-    const machineId = answer.checklist_runs?.machine_id;
+  (failedAnswersData || []).forEach((answer: FailedAnswer) => {
+    const machineId = firstRelation(answer.checklist_runs)?.machine_id;
     if (machineId && machineMap.has(machineId)) {
-      machineMap.get(machineId).failedChecks++;
+      const stats = machineMap.get(machineId);
+      if (stats) stats.failedChecks++;
     }
   });
 
@@ -163,20 +220,25 @@ export async function GET(request: Request) {
   });
 
   const machineStats = Array.from(machineMap.values()).sort(
-    (a: any, b: any) => b.completedChecklists - a.completedChecklists
+    (a, b) => b.completedChecklists - a.completedChecklists
   );
 
   // Build recent activity
-  const recentActivity = (runs || []).slice(0, 20).map((run: any) => ({
-    id: run.id,
-    type: run.status === "completed" ? "checklist_completed" : 
-          run.status === "aborted" ? "checklist_aborted" : "checklist_started",
-    userId: run.users?.id || "",
-    userName: run.users?.name || "Unknown",
-    machineName: run.machines?.name || "Unknown",
-    templateName: run.checklist_templates?.name || "Unknown",
-    time: run.completed_at || run.started_at,
-  }));
+  const recentActivity = (runs || []).slice(0, 20).map((run: ReportRun) => {
+    const user = firstRelation(run.users);
+    const machine = firstRelation(run.machines);
+    const template = firstRelation(run.checklist_templates);
+    return {
+      id: run.id,
+      type: run.status === "completed" ? "checklist_completed" :
+            run.status === "aborted" ? "checklist_aborted" : "checklist_started",
+      userId: user?.id || "",
+      userName: user?.name || "Unknown",
+      machineName: machine?.name || "Unknown",
+      templateName: template?.name || "Unknown",
+      time: run.completed_at || run.started_at,
+    };
+  });
 
   // Monthly data
   const monthlyData = [];

@@ -86,13 +86,13 @@ export default function WorkCentresPage() {
       const data = await response.json();
       setWorkCentres(data.workCentres || []);
       setMachines(data.machines || []);
-    } catch (err: any) {
-      if (err.name === 'AbortError') {
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') {
         console.error("Fetch timed out");
         setError("Request timed out. Please try again.");
       } else {
         console.error("Exception fetching data:", err);
-        setError(err.message || "Failed to load data");
+        setError(err instanceof Error ? err.message : "Failed to load data");
       }
     } finally {
       setIsLoading(false);

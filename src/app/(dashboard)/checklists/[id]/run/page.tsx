@@ -159,16 +159,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     return () => session.cancel();
   }, [resolvedParams.id]);
 
-  useEffect(() => {
-    const generations = loadGeneration;
-    const generation = ++generations.current;
-    const controller = new AbortController();
-    void fetchData(generation, controller);
-    return () => { generations.current++; controller.abort(); saves.current?.dispose(); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedParams.id]);
-
-  const fetchData = async (generation: number, controller: AbortController) => {
+  async function fetchData(generation: number, controller: AbortController) {
     setIsLoading(true);
     const timeoutId = setTimeout(() => controller.abort(), 12000);
 
@@ -234,6 +225,15 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       if (loadGeneration.current === generation) setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    const generations = loadGeneration;
+    const generation = ++generations.current;
+    const controller = new AbortController();
+    void fetchData(generation, controller);
+    return () => { generations.current++; controller.abort(); saves.current?.dispose(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedParams.id]);
 
   const saveAnswer = (sectionId: string, itemId: string, patch: AnswerPatch, debounceMs = 0) => {
     if (!run || completionLock.current || !saves.current) return;

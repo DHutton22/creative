@@ -207,12 +207,7 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
 
   const supabase = createClient();
 
-  useEffect(() => {
-    fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedParams.id]);
-
-  const fetchData = async () => {
+  async function fetchData() {
     setIsLoading(true);
 
     const { data: templateData } = await supabase.from("checklist_templates").select("*").eq("id", resolvedParams.id).single();
@@ -245,6 +240,11 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
 
     setIsLoading(false);
   };
+
+  useEffect(() => {
+    fetchData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedParams.id]);
 
   const toggleSection = (sectionId: string) => {
     const newExpanded = new Set(expandedSections);

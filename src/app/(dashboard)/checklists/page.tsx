@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ClipboardCheck, Clock, CheckCircle2, Search, Filter, ChevronRight, Calendar, User, Wrench } from "lucide-react";
+import { ClipboardCheck, Clock, CheckCircle2, Search, ChevronRight, Calendar, Wrench } from "lucide-react";
 
 interface ChecklistRun {
   id: string;
@@ -354,7 +354,7 @@ export default function ChecklistHistoryPage() {
 
               {/* Runs for this date */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {groupRuns.map((run, index) => {
+                {groupRuns.map((run) => {
                   const config = statusConfig[run.status];
                   const StatusIcon = config.icon;
                   

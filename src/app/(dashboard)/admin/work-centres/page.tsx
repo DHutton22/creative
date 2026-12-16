@@ -52,10 +52,9 @@ export default function AdminWorkCentresPage() {
 
   useEffect(() => {
     fetchWorkCentres();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchWorkCentres = async () => {
+  async function fetchWorkCentres() {
     setIsLoading(true);
     try {
       const res = await fetch("/api/admin/work-centres", { credentials: "include" });

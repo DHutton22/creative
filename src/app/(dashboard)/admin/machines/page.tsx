@@ -80,10 +80,9 @@ export default function AdminMachinesPage() {
 
   useEffect(() => {
     fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchData = async () => {
+  async function fetchData() {
     setIsLoading(true);
     try {
       const res = await fetch("/api/admin/machines", { credentials: "include" });

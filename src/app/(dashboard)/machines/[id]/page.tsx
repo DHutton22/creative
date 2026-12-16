@@ -75,12 +75,7 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
   const canManage = hasRole(["admin", "supervisor"]);
   const canRunChecklist = hasRole(["admin", "supervisor", "operator"]);
 
-  useEffect(() => {
-    fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedParams.id]);
-
-  const fetchData = async () => {
+  async function fetchData() {
     setIsLoading(true);
 
     const { data: machineData, error: machineError } = await supabase
@@ -140,6 +135,11 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
 
     setIsLoading(false);
   };
+
+  useEffect(() => {
+    fetchData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedParams.id]);
 
   const updateStatus = async (newStatus: MachineStatus) => {
     if (!machine) return;

@@ -103,7 +103,7 @@ export default function MachineProfilePage({ params }: { params: Promise<{ id: s
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedParams.id]);
 
-  const fetchData = async () => {
+  async function fetchData() {
     setIsLoading(true);
 
     // Fetch machine
@@ -154,7 +154,7 @@ export default function MachineProfilePage({ params }: { params: Promise<{ id: s
         .order("created_at", { ascending: false });
       
       setConcerns(concernsData || []);
-    } catch (e) {
+    } catch {
       console.log("Concerns table not available");
     }
 
@@ -174,7 +174,7 @@ export default function MachineProfilePage({ params }: { params: Promise<{ id: s
         .order("skip_date", { ascending: false });
       
       setSkips(skipsData || []);
-    } catch (e) {
+    } catch {
       console.log("Skips table not available");
     }
 

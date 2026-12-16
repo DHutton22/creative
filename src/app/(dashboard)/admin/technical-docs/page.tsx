@@ -1,9 +1,5 @@
 "use client";
 
-import { BRAND } from "@/lib/branding";
-
-const BRAND_BLUE = BRAND.PRIMARY_BLUE;
-
 interface DocSection {
   title: string;
   icon: string;
@@ -601,7 +597,7 @@ export default function TechnicalDocsPage() {
             <thead>
               <tr style={{ background: "#f8fafc" }}>
                 <th style={{ padding: "12px", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>Service</th>
-                <th style={{ padding: "12px", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>What It's For</th>
+                <th style={{ padding: "12px", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>What It&apos;s For</th>
                 <th style={{ padding: "12px", textAlign: "left", borderBottom: "2px solid #e2e8f0" }}>Where to Find</th>
               </tr>
             </thead>
