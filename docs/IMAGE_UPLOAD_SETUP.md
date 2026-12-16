@@ -126,10 +126,11 @@ checklist-images/
 
 ## Security Considerations
 
-1. **File Size Limits**: The upload component limits files to 5MB by default
+1. **Photo Processing**: Photos are resized to at most 1920px on their longest edge and encoded as JPEG before upload. The default compressed upload limit is 5MB; source files over 50MB are rejected.
 2. **File Type Validation**: Only image files are accepted
 3. **Unique Filenames**: Files are automatically renamed with timestamps to prevent conflicts
 4. **Storage Policies**: Use RLS policies to control who can upload/view/delete images
+5. **Upload Feedback**: Compression and byte-level upload progress are shown while a photo is processed and uploaded
 
 ## Testing
 
@@ -157,13 +158,12 @@ checklist-images/
 
 ### Large File Sizes
 
-- Consider implementing image compression before upload
-- Adjust the `maxSizeMB` prop on the `ImageUpload` component
+- The checklist camera compresses photos before upload and reports an error if the compressed image still exceeds the configured limit
+- Adjust the `maxSizeMB` prop on the `CameraCapture` component only when the storage policy allows a larger object
 - Set up storage quotas in Supabase if needed
 
 ## Future Enhancements
 
-- [ ] Image compression before upload
 - [ ] Multiple images per checklist item
 - [ ] Image annotations (arrows, circles, text)
 - [ ] Image comparison (reference vs. uploaded)

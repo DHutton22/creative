@@ -40,7 +40,6 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
       },
       interactive: {
         border: "1px solid var(--border-light, #e2e8f0)",
-        boxShadow: "var(--shadow-card, 0 0 0 1px rgba(0, 0, 0, 0.02), 0 2px 8px -2px rgba(0, 0, 0, 0.08), 0 8px 24px -4px rgba(0, 0, 0, 0.06))",
         cursor: "pointer",
       },
     };
@@ -59,24 +58,10 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
         }
       : {};
 
-    const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
-      if (variant === "interactive") {
-        e.currentTarget.style.boxShadow = "var(--shadow-card-hover, 0 0 0 1px rgba(0, 0, 0, 0.02), 0 4px 12px -2px rgba(0, 0, 0, 0.12), 0 12px 32px -4px rgba(0, 0, 0, 0.1))";
-        e.currentTarget.style.transform = "translateY(-2px)";
-      }
-    };
-
-    const handleMouseLeave = (e: React.MouseEvent<HTMLDivElement>) => {
-      if (variant === "interactive") {
-        e.currentTarget.style.boxShadow = variants.interactive.boxShadow as string;
-        e.currentTarget.style.transform = "translateY(0)";
-      }
-    };
-
     return (
       <div
         ref={ref}
-        className={cn("card", className)}
+        className={cn("card", variant === "interactive" && "card-interactive", className)}
         style={{
           ...baseStyles,
           ...variants[variant],
@@ -84,8 +69,6 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
           ...animationStyles,
           ...style,
         }}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
         {...props}
       >
         {children}

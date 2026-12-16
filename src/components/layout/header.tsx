@@ -4,7 +4,6 @@ import { Bell, Search, Menu, Eye, X, LogOut, User, Settings, ChevronDown } from 
 import { useAuth } from "@/contexts/auth-context";
 import { Button, Input } from "@/components/ui";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BRAND } from "@/lib/branding";
 
@@ -12,9 +11,15 @@ interface HeaderProps {
   title?: string;
   showSearch?: boolean;
   onMenuClick?: () => void;
+  sidebarOpen?: boolean;
 }
 
-export function Header({ title, showSearch = true, onMenuClick }: HeaderProps) {
+export function Header({
+  title,
+  showSearch = true,
+  onMenuClick,
+  sidebarOpen = false,
+}: HeaderProps) {
   const { user, isLoading, isImpersonating, originalUser, stopImpersonating } = useAuth();
   const [notifications] = useState(3); // Mock notification count
 
@@ -46,9 +51,13 @@ export function Header({ title, showSearch = true, onMenuClick }: HeaderProps) {
       {/* Left side */}
       <div className="flex items-center gap-2 md:gap-4 min-w-0">
         <button
+          id="menu-toggle"
+          type="button"
           onClick={onMenuClick}
           className="menu-toggle-btn p-2 rounded-lg hover:bg-background-secondary transition-colors flex-shrink-0"
-          aria-label="Open menu"
+          aria-label={sidebarOpen ? "Close menu" : "Open menu"}
+          aria-controls="app-sidebar"
+          aria-expanded={sidebarOpen}
         >
           <Menu className="w-5 h-5 text-foreground-muted" />
         </button>
@@ -91,7 +100,6 @@ export function Header({ title, showSearch = true, onMenuClick }: HeaderProps) {
 // User menu with dropdown
 function UserMenu({ user, isLoading }: { user: { name?: string; role?: string } | null; isLoading: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
-  const router = useRouter();
   const supabase = createClient();
 
   const handleSignOut = () => {

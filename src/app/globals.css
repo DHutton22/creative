@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-primary: var(--primary-500);
+  --color-primary-light: var(--primary-100);
+  --color-primary-dark: var(--primary-600);
+  --color-success: var(--success-600);
+  --color-warning: var(--accent-amber-600);
+  --color-danger: var(--danger-600);
+  --color-secondary-light: var(--gray-200);
+  --color-secondary-dark: var(--gray-700);
+  --color-foreground: var(--gray-900);
+  --color-foreground-muted: var(--gray-500);
+  --color-background-secondary: var(--surface-secondary);
+  --color-border: var(--border-default);
+  --color-border-dark: var(--border-strong);
+}
+
 /* ============================================
    DESIGN TOKENS - CSS CUSTOM PROPERTIES
    ============================================ */
@@ -123,6 +139,68 @@ body {
   min-height: 100vh;
 }
 
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--surface-secondary);
+}
+
+.dashboard-main-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dashboard-main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.dashboard-page-content {
+  animation: fadeInUp 0.4s var(--ease-out-expo);
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 1000;
+  top: 8px;
+  left: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--primary-700);
+  color: white;
+  font-weight: 600;
+  transform: translateY(-160%);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.sidebar-link {
+  color: #64748b;
+  font-weight: 500;
+  transition:
+    color var(--duration-fast) var(--ease-in-out),
+    background-color var(--duration-fast) var(--ease-in-out),
+    box-shadow var(--duration-fast) var(--ease-in-out);
+}
+
+.sidebar-link:hover {
+  background: var(--gray-100) !important;
+  color: var(--gray-700) !important;
+}
+
+.sidebar-link-active,
+.sidebar-link-active:hover {
+  background: linear-gradient(135deg, var(--primary-50) 0%, var(--primary-100) 100%) !important;
+  box-shadow: inset 0 0 0 1px rgb(0 87 168 / 10%);
+  color: var(--primary-500) !important;
+  font-weight: 600;
+}
+
 /* Headings use display font */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
@@ -159,6 +237,128 @@ a {
   transition: color var(--duration-fast) var(--ease-in-out);
 }
 
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-breadcrumbs {
+  margin-bottom: 12px;
+  color: var(--gray-500);
+  font-size: 13px;
+}
+
+.page-breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+
+.page-breadcrumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-breadcrumbs a:hover {
+  color: var(--primary-600);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.page-breadcrumbs [aria-current="page"] {
+  color: var(--gray-700);
+  font-weight: 600;
+}
+
+.page-breadcrumb-separator {
+  width: 14px;
+  height: 14px;
+  color: var(--gray-400);
+}
+
+.page-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.page-heading-copy h1 {
+  color: var(--gray-900);
+  font-size: clamp(24px, 3vw, 32px);
+}
+
+.page-heading-copy p {
+  margin-top: 6px;
+  color: var(--gray-600);
+  font-size: 15px;
+}
+
+.page-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+}
+
+.alert-icon {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+}
+
+.alert-content {
+  min-width: 0;
+}
+
+.alert-title {
+  margin-bottom: 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.alert-description {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.alert-info {
+  border-color: var(--primary-200);
+  background: var(--primary-50);
+  color: var(--primary-700);
+}
+
+.alert-success {
+  border-color: var(--success-100);
+  background: var(--success-50);
+  color: var(--success-700);
+}
+
+.alert-warning {
+  border-color: var(--accent-amber-100);
+  background: var(--accent-amber-50);
+  color: #854d0e;
+}
+
+.alert-danger {
+  border-color: var(--danger-100);
+  background: var(--danger-50);
+  color: var(--danger-700);
+}
+
 /* ============================================
    FORM ELEMENTS
    ============================================ */
@@ -169,6 +369,25 @@ input, textarea, select {
 
 input:focus, textarea:focus, select:focus {
   outline: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--primary-500);
+  outline-offset: 2px;
+}
+
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--primary-500);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ============================================
@@ -539,16 +758,19 @@ input:focus, textarea:focus, select:focus {
 .btn-sm {
   padding: 6px 12px;
   font-size: 13px;
+  min-height: 40px;
 }
 
 .btn-md {
   padding: 10px 18px;
   font-size: 14px;
+  min-height: 44px;
 }
 
 .btn-lg {
   padding: 14px 24px;
   font-size: 16px;
+  min-height: 48px;
 }
 
 /* ============================================
@@ -697,6 +919,20 @@ input:focus, textarea:focus, select:focus {
 /* ============================================
    TOAST STYLES
    ============================================ */
+.page-heading-row {
+  flex-direction: column;
+  gap: 14px;
+}
+
+.page-heading-actions {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.page-heading-actions > * {
+  flex: 1 1 auto;
+}
+
 .toast-container {
   position: fixed;
   bottom: 24px;
@@ -753,12 +989,22 @@ input:focus, textarea:focus, select:focus {
     align-items: center;
     justify-content: center;
   }
+
+  .dashboard-main {
+    padding: 20px;
+  }
   
   .toast-container {
     left: 16px;
     right: 16px;
     bottom: 16px;
     max-width: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .dashboard-main {
+    padding: 24px;
   }
 }
 
@@ -773,6 +1019,7 @@ input:focus, textarea:focus, select:focus {
   .sidebar-nav {
     position: static !important;
     transform: translateX(0) !important;
+    visibility: visible !important;
   }
   
   .close-sidebar-btn {
@@ -830,6 +1077,41 @@ input:focus, textarea:focus, select:focus {
   text-align: center;
   padding: 48px 24px;
   animation: fadeInUp var(--duration-slow) var(--ease-out-expo);
+}
+
+.empty-state-action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 18px;
+  border: 2px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--surface-primary);
+  color: var(--gray-700);
+  font-size: 14px;
+  font-weight: 500;
+  transition:
+    border-color var(--duration-fast) var(--ease-in-out),
+    background-color var(--duration-fast) var(--ease-in-out);
+}
+
+.empty-state-action:hover {
+  border-color: var(--primary-500);
+  background: var(--primary-50);
+}
+
+.empty-state-action-primary {
+  border-color: var(--primary-500);
+  background: var(--primary-500);
+  color: white;
+  font-weight: 600;
+}
+
+.empty-state-action-primary:hover {
+  border-color: var(--primary-600);
+  background: var(--primary-600);
+  color: white;
 }
 
 .empty-state-icon {
@@ -994,5 +1276,149 @@ input:focus, textarea:focus, select:focus {
   .card {
     box-shadow: none;
     border: 1px solid #ddd;
+  }
+}
+
+/* Operator checklist run layout */
+.checklist-run-shell {
+  width: min(100%, 1440px);
+  min-width: 0;
+  margin: 0 auto;
+  padding: 0 0 24px;
+}
+
+.checklist-run-header {
+  border-radius: var(--radius-2xl) !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+.checklist-run-heading h1 {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.4vw, 30px) !important;
+  letter-spacing: -0.035em;
+}
+
+.checklist-run-workspace {
+  display: grid;
+  grid-template-columns: minmax(220px, 270px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.checklist-run-section-navigation {
+  position: sticky;
+  top: 20px;
+  display: grid !important;
+  gap: 8px !important;
+  max-height: calc(100vh - 40px);
+  overflow: auto !important;
+  padding: 12px !important;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-xl);
+  background: var(--surface-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.checklist-run-section-link {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 10px 12px !important;
+  border-radius: var(--radius-md) !important;
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease-in-out),
+    border-color var(--duration-fast) var(--ease-in-out),
+    color var(--duration-fast) var(--ease-in-out);
+}
+
+.checklist-run-section-link:hover {
+  border-color: var(--primary-300) !important;
+  background: var(--primary-50) !important;
+}
+
+.checklist-run-section-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.checklist-run-section-status {
+  flex: 0 0 auto;
+  color: var(--gray-500);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.checklist-run-section-link[aria-current="step"] .checklist-run-section-status {
+  color: var(--primary-600);
+}
+
+.checklist-run-main {
+  min-width: 0;
+}
+
+.checklist-run-section-card {
+  overflow: hidden;
+  border-radius: var(--radius-2xl) !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+@media (max-width: 860px) {
+  .checklist-run-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .checklist-run-section-navigation {
+    position: static;
+    display: flex !important;
+    max-height: none;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 8px !important;
+    border-radius: var(--radius-lg);
+  }
+
+  .checklist-run-section-link {
+    width: auto;
+    flex: 0 0 auto;
+    min-width: 140px;
+  }
+}
+
+@media (max-width: 640px) {
+  .checklist-run-shell {
+    padding-bottom: 16px;
+  }
+
+  .checklist-run-header {
+    padding: 16px !important;
+    border-radius: var(--radius-xl) !important;
+  }
+
+  .checklist-run-heading {
+    align-items: flex-start !important;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .checklist-run-heading > div:last-child {
+    text-align: left !important;
+  }
+
+  .checklist-run-operator-meta {
+    flex-wrap: wrap;
+    row-gap: 12px !important;
+  }
+
+  .checklist-run-section-card > div:first-child {
+    padding: 16px !important;
+  }
+
+  .checklist-run-section-card > div:last-child {
+    padding: 12px !important;
   }
 }

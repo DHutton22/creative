@@ -41,6 +41,10 @@ export async function GET(request: Request) {
       supabase.from("users").select("name").eq("id", run.user_id).single(),
     ]);
 
+    if (answersRes.error) {
+      console.error("[/api/checklist-run] answers read error:", answersRes.error);
+      return NextResponse.json({ error: "Unable to load answers" }, { status: 500 });
+    }
     return NextResponse.json({
       run,
       template: templateRes.data ?? null,
