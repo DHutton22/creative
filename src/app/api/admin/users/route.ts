@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { email, password, name, role, department, username, isInternalUser } = body;
+    const { email, password, name, role, department, username } = body;
 
     if (!email || !password || !name) {
       return NextResponse.json(
@@ -152,10 +152,6 @@ export async function POST(request: NextRequest) {
       await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
       return NextResponse.json({ error: profileError.message }, { status: 500 });
     }
-
-    const loginInfo = isInternal
-      ? `Username: ${username}`
-      : `Email: ${email}`;
 
     return NextResponse.json({
       user: {

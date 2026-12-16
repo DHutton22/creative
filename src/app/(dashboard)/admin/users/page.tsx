@@ -89,7 +89,7 @@ export default function AdminUsersPage() {
     fetchUsers();
   }, []);
 
-  const fetchUsers = async () => {
+  async function fetchUsers() {
     setIsLoading(true);
     try {
       const res = await fetch("/api/admin/users");

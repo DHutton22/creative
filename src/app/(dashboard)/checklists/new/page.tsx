@@ -79,10 +79,9 @@ function NewChecklistContent() {
 
   useEffect(() => {
     fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fetchData = async () => {
+  async function fetchData() {
     setIsLoading(true);
     setLoadFailed(false);
 
@@ -258,7 +257,7 @@ function NewChecklistContent() {
             Select a Machine
           </h1>
           <p style={{ fontSize: '15px', color: '#6b7280', marginTop: '8px' }}>
-            Choose which machine you're working on
+            Choose which machine you&apos;re working on
           </p>
         </div>
         
@@ -395,7 +394,7 @@ function NewChecklistContent() {
           </div>
           <div>
             <p style={{ fontSize: '12px', color: '#6b7280', margin: 0, fontWeight: 500 }}>
-              You're working on
+              You&apos;re working on
             </p>
             <h2 style={{ 
               fontFamily: 'var(--font-display, "DM Sans", sans-serif)',

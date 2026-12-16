@@ -264,19 +264,19 @@ export function OnboardingTour({ isOpen, onClose, onComplete }: OnboardingTourPr
 
       {/* Floating particles effect */}
       <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
-        {[...Array(20)].map((_, i) => (
+        {Array.from({ length: 20 }, (_, i) => (
           <div
             key={i}
             style={{
               position: "absolute",
-              width: `${Math.random() * 6 + 2}px`,
-              height: `${Math.random() * 6 + 2}px`,
+              width: `${((i * 37 + 11) % 5) + 2}px`,
+              height: `${((i * 37 + 11) % 5) + 2}px`,
               background: "rgba(255, 255, 255, 0.1)",
               borderRadius: "50%",
-              left: `${Math.random() * 100}%`,
-              top: `${Math.random() * 100}%`,
-              animation: `float ${Math.random() * 10 + 10}s infinite ease-in-out`,
-              animationDelay: `${Math.random() * 5}s`,
+              left: `${(i * 47 + 13) % 100}%`,
+              top: `${(i * 29 + 7) % 100}%`,
+              animation: `float ${((i * 17) % 10) + 10}s infinite ease-in-out`,
+              animationDelay: `${(i * 11) % 5}s`,
             }}
           />
         ))}

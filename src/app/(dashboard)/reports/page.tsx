@@ -49,6 +49,26 @@ interface MonthlyData {
   rate: number;
 }
 
+interface ReportsResponse {
+  stats: {
+    totalChecklists: number;
+    completedChecklists: number;
+    failedChecks: number;
+    inProgress: number;
+    activeUsers: number;
+  };
+  userStats: UserStats[];
+  machineStats: MachineStats[];
+  recentActivity: Omit<RecentActivity, "timeAgo">[];
+  monthlyData: MonthlyData[];
+}
+
+const reportTabs: { id: "overview" | "users" | "machines"; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "users", label: "User Activity" },
+  { id: "machines", label: "Machine Performance" },
+];
+
 const roleColors: Record<string, { bg: string; color: string }> = {
   admin: { bg: "#fef3c7", color: "#92400e" },
   supervisor: { bg: "#dbeafe", color: "#1e40af" },
@@ -102,23 +122,23 @@ export default function ReportsPage() {
         throw new Error(errorData.error || "Failed to fetch reports");
       }
 
-      const data = await response.json();
+      const data: ReportsResponse = await response.json();
 
       setStats(data.stats);
       setUserStats(data.userStats);
       setMachineStats(data.machineStats);
       
       // Add timeAgo to recent activity
-      const activityWithTimeAgo = data.recentActivity.map((a: any) => ({
+      const activityWithTimeAgo = data.recentActivity.map((a) => ({
         ...a,
         timeAgo: getTimeAgo(a.time),
       }));
       setRecentActivity(activityWithTimeAgo);
       
       setMonthlyData(data.monthlyData);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Error fetching reports:", err);
-      setError(err.message);
+      setError(err instanceof Error ? err.message : "Failed to fetch reports");
     } finally {
       setIsLoading(false);
     }
@@ -233,14 +253,10 @@ export default function ReportsPage() {
       {/* Tabs */}
       <div style={{ ...cardStyle, marginBottom: '24px' }}>
         <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0' }}>
-          {[
-            { id: 'overview', label: 'Overview' },
-            { id: 'users', label: 'User Activity' },
-            { id: 'machines', label: 'Machine Performance' },
-          ].map((tab) => (
+          {reportTabs.map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => setActiveTab(tab.id)}
               style={{
                 padding: '14px 24px',
                 border: 'none',
