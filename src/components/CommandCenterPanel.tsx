@@ -85,28 +85,31 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
   useEffect(() => {
     if (!isOpen || !checklist) return;
 
-    void Promise.all([
-      supabase.from("users").select("id, name, role").order("name"),
-      supabase
-        .from("checklist_runs")
-        .select(`
-          id,
-          status,
-          started_at,
-          completed_at,
-          users!checklist_runs_user_id_fkey (name)
-        `)
-        .eq("template_id", checklist.template_id)
-        .eq("machine_id", checklist.machine_id)
-        .order("started_at", { ascending: false })
-        .limit(5),
-    ]).then(([operatorResult, historyResult]) => {
+    void supabase
+      .from("users")
+      .select("id, name, role")
+      .order("name")
+      .then((operatorResult) => {
       if (operatorResult.error) {
         console.error("Error fetching operators:", operatorResult.error);
       }
       setOperators(operatorResult.data || []);
-      setRecentHistory(historyResult.data || []);
     });
+
+    void supabase
+      .from("checklist_runs")
+      .select(`
+        id,
+        status,
+        started_at,
+        completed_at,
+        users!checklist_runs_user_id_fkey (name)
+      `)
+      .eq("template_id", checklist.template_id)
+      .eq("machine_id", checklist.machine_id)
+      .order("started_at", { ascending: false })
+      .limit(5)
+      .then(({ data }) => setRecentHistory(data || []));
   }, [isOpen, checklist, supabase]);
 
   const handleAssign = async () => {
