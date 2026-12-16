@@ -20,7 +20,7 @@
     "date-fns": "^4.1.0",
     "html2pdf.js": "^0.14.0",
     "lucide-react": "^0.556.0",
-    "next": "16.0.8",
+    "next": "16.5.1",
     "react": "19.2.1",
     "react-dom": "19.2.1",
     "react-hook-form": "^7.68.0",
@@ -35,7 +35,7 @@
     "@types/react-dom": "^19",
     "@types/uuid": "^10.0.0",
     "eslint": "^9",
-    "eslint-config-next": "16.0.8",
+    "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
