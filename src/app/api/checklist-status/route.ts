@@ -1,35 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 
-type Relation<T> = T | T[] | null;
-
-function firstRelation<T>(value: Relation<T>): T | null {
-  return Array.isArray(value) ? value[0] ?? null : value;
-}
-
-interface ChecklistStatusRow {
-  id: string;
-  template_id: string;
-  machine_id: string | null;
-  user_id: string | null;
-  status: string;
-  started_at: string;
-  completed_at: string | null;
-  due_date: string | null;
-  checklist_templates: Relation<{ name: string; frequency: string | null }>;
-  machines: Relation<{ id: string; name: string }>;
-  users: Relation<{ name: string | null }>;
-}
-
-interface ActivityLogRow {
-  id: string;
-  action_type: string;
-  users: Relation<{ name: string | null }>;
-  machines: Relation<{ name: string | null }>;
-  created_at: string;
-  metadata: Record<string, unknown> | null;
-}
-
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
@@ -83,11 +54,8 @@ export async function GET(request: NextRequest) {
 
     // Calculate compliance status for each checklist
     const now = new Date();
-    const checklistsWithStatus = checklists.map((checklist: ChecklistStatusRow) => {
-      const template = firstRelation(checklist.checklist_templates);
-      const machine = firstRelation(checklist.machines);
-      const user = firstRelation(checklist.users);
-      const frequency = template?.frequency || 'once';
+    const checklistsWithStatus = checklists.map((checklist: any) => {
+      const frequency = checklist.checklist_templates?.frequency || 'once';
       const isScheduled = frequency !== 'once' && checklist.due_date;
       
       let compliance_status = "in_progress"; // Default for ad-hoc
@@ -115,10 +83,10 @@ export async function GET(request: NextRequest) {
       return {
         id: checklist.id,
         template_id: checklist.template_id,
-        machine_id: machine?.id || null,
-        template_name: template?.name || "Unknown",
-        machine_name: machine?.name || null,
-        user_name: user?.name || null,
+        machine_id: checklist.machines?.id || null,
+        template_name: checklist.checklist_templates?.name || "Unknown",
+        machine_name: checklist.machines?.name || null,
+        user_name: checklist.users?.name || null,
         frequency: frequency,
         status: checklist.status,
         due_date: checklist.due_date,
@@ -131,14 +99,7 @@ export async function GET(request: NextRequest) {
     });
 
     // Optionally fetch activity log
-    let activity: {
-      id: string;
-      action_type: string;
-      user_name: string;
-      machine_name: string | null;
-      created_at: string;
-      metadata: Record<string, unknown> | null;
-    }[] = [];
+    let activity: any[] = [];
     if (includeActivity) {
       try {
         // Note: activity_log table may not exist yet if SQL migration hasn't been run
@@ -159,20 +120,16 @@ export async function GET(request: NextRequest) {
           .limit(20);
 
         if (!activityError && activityData) {
-          activity = activityData.map((item: ActivityLogRow) => {
-            const user = firstRelation(item.users);
-            const machine = firstRelation(item.machines);
-            return {
-              id: item.id,
-              action_type: item.action_type,
-              user_name: user?.name || "Unknown",
-              machine_name: machine?.name || null,
-              created_at: item.created_at,
-              metadata: item.metadata,
-            };
-          });
+          activity = activityData.map((item: any) => ({
+            id: item.id,
+            action_type: item.action_type,
+            user_name: item.users?.name || "Unknown",
+            machine_name: item.machines?.name || null,
+            created_at: item.created_at,
+            metadata: item.metadata,
+          }));
         }
-      } catch {
+      } catch (e) {
         // Activity log table may not exist yet - that's OK
         console.log("Activity log not available (run command-center-tables.sql migration)");
       }

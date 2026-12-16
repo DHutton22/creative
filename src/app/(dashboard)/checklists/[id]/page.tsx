@@ -30,7 +30,12 @@ export default function ChecklistDetailPage({ params }: { params: Promise<{ id: 
   const [isLoading, setIsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
 
-  async function fetchData() {
+  useEffect(() => {
+    fetchData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedParams.id]);
+
+  const fetchData = async () => {
     setIsLoading(true);
     try {
       const controller = new AbortController();
@@ -67,11 +72,6 @@ export default function ChecklistDetailPage({ params }: { params: Promise<{ id: 
       setIsLoading(false);
     }
   };
-
-  useEffect(() => {
-    fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedParams.id]);
 
   const getAnswerForItem = (itemId: string) => {
     return answers.find((a) => a.item_id === itemId);

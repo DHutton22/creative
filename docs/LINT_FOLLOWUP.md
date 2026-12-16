@@ -15,15 +15,19 @@ The fixes in this branch do not change ordered-answer save logic, failure-commen
 - `react-hooks/purity` (6): `src/components/OnboardingTour.tsx` 272:25, 273:26, 276:24, 277:23, 278:35, 279:34.
 - `prefer-const` (1): `src/components/CommandCenterPanel.tsx` 245:13.
 
-## Current result after fixes
+## Current result after reversion
 
-`npm run lint` on this branch: 7 errors and 11 warnings.
+The eight effect/function changes that had added `react-hooks/exhaustive-deps` suppressions were reverted (not retained or rewritten): `src/app/(dashboard)/work-centres/[id]/page.tsx`, `src/app/(dashboard)/checklists/[id]/page.tsx`, `src/app/(dashboard)/maintenance/new/page.tsx`, `src/app/(dashboard)/admin/machines/[id]/page.tsx`, `src/app/(dashboard)/maintenance/page.tsx`, `src/app/(dashboard)/machines/[id]/page.tsx`, `src/app/(dashboard)/admin/templates/new/page.tsx`, and `src/app/(dashboard)/admin/templates/[id]/page.tsx`. `src/app/(dashboard)/checklists/[id]/run/page.tsx` and the three behavior-sensitive files were also restored to their Stage 2 versions. `npm run lint` reported:
 
-Remaining errors:
+`✖ 41 problems (23 errors, 18 warnings)`
 
-- `react-hooks/set-state-in-effect` (6): `src/app/(dashboard)/admin/templates/folders/page.tsx` 110:7; `src/app/(dashboard)/admin/templates/page.tsx` 83:7; `src/components/OnboardingTour.tsx` 187:5, 192:7; `src/components/TrafficLightDashboard.tsx` 102:5; `src/contexts/tour-context.tsx` 25:5. These are configuration/data loading, mounted/hydration state, or tour-reset behavior; changing the timing risks visible behavior.
-- `react-hooks/immutability` (1): `src/app/(dashboard)/admin/users/page.tsx` 89:5. Reordering the fetch effect changes its relationship to loading updates; this needs a reviewed callback/effect refactor.
+Errors, grouped by rule and file:
 
-The 11 remaining warnings are 9 `@next/next/no-img-element`, 1 `@next/next/no-page-custom-font`, and 1 `react-hooks/exhaustive-deps` in `src/contexts/toast-context.tsx` 204:17. Unused variable/import warnings and the unused eslint-disable directives were removed.
+- `react-hooks/set-state-in-effect` (6): `src/app/(dashboard)/admin/templates/folders/page.tsx` 110:7; `src/app/(dashboard)/admin/templates/page.tsx` 83:7; `src/components/OnboardingTour.tsx` 187:5, 192:7; `src/components/TrafficLightDashboard.tsx` 102:5; `src/contexts/tour-context.tsx` 25:5.
+- `react-hooks/immutability` (3): `src/app/(dashboard)/admin/users/page.tsx` 89:5; `src/components/CommandCenterPanel.tsx` 75:7, 76:7. The API/reporting handler and panel changes were reverted to Stage 2 rather than keeping behavior-changing rewrites.
+- `@typescript-eslint/no-explicit-any` (13): `src/app/api/checklist-status/route.ts` 57:61, 102:19, 123:46; `src/app/api/reports/route.ts` 83:30, 114:46, 122:9, 122:17, 128:30, 151:46, 166:9, 166:17, 170:62; `src/components/CommandCenterPanel.tsx` 58:54.
+- `prefer-const` (1): `src/components/CommandCenterPanel.tsx` 245:13.
 
-The lint follow-up is not complete until the remaining seven errors are reviewed and resolved.
+The 18 warnings are 9 `@next/next/no-img-element`, 1 `@next/next/no-page-custom-font`, 6 `@typescript-eslint/no-unused-vars`, and 2 `react-hooks/exhaustive-deps` (the panel's `fetchHistory`/`fetchOperators` dependencies and `src/contexts/toast-context.tsx` 204:17). No new `react-hooks/exhaustive-deps` suppressions remain in the lint changes.
+
+The errors in the restored files are recorded rather than hidden or addressed with behavior-changing edits. The lint follow-up does not change ordered-answer save logic, failure-comment logic, or the compliance migration.

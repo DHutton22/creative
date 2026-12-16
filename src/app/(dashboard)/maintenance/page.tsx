@@ -38,7 +38,12 @@ export default function MaintenancePage() {
 
   const canManage = hasRole(["admin", "supervisor", "maintenance"]);
 
-  async function fetchTasks() {
+  useEffect(() => {
+    fetchTasks();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter]);
+
+  const fetchTasks = async () => {
     setIsLoading(true);
     let query = supabase
       .from("maintenance_tasks")
@@ -64,11 +69,6 @@ export default function MaintenancePage() {
     }
     setIsLoading(false);
   };
-
-  useEffect(() => {
-    fetchTasks();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter]);
 
   const handleComplete = async (taskId: string) => {
     const { error } = await supabase

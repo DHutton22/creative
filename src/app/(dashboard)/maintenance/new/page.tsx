@@ -45,7 +45,12 @@ export default function NewMaintenanceTaskPage() {
 
   const supabase = createClient();
 
-  async function fetchData() {
+  useEffect(() => {
+    fetchData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fetchData = async () => {
     const { data: machinesData } = await supabase.from("machines").select("id, name").order("name");
     const { data: mouldsData } = await supabase.from("moulds").select("id, name").order("name");
     const { data: templatesData } = await supabase.from("checklist_templates").select("id, name").eq("type", "maintenance").eq("status", "active");
@@ -54,11 +59,6 @@ export default function NewMaintenanceTaskPage() {
     setMoulds((mouldsData as SelectOption[]) || []);
     setTemplates((templatesData as SelectOption[]) || []);
   };
-
-  useEffect(() => {
-    fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

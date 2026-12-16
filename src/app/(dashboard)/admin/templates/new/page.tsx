@@ -210,16 +210,19 @@ export default function NewTemplatePage() {
 
   const supabase = createClient();
 
-  async function fetchMachines() {
+  useEffect(() => {
+    fetchMachines();
+    // Expand the first section by default
+    setExpandedSections(new Set([defaultSectionId]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fetchMachines = async () => {
+    setIsLoading(true);
     const { data: machinesData } = await supabase.from("machines").select("id, name").order("name");
     setMachines((machinesData as MachineOption[]) || []);
     setIsLoading(false);
   };
-
-  useEffect(() => {
-    fetchMachines();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const toggleSection = (sectionId: string) => {
     const newExpanded = new Set(expandedSections);
@@ -265,7 +268,7 @@ export default function NewTemplatePage() {
 
     const jsonDefinition: ChecklistDefinition = { sections };
 
-    const { error: insertError } = await supabase.from("checklist_templates").insert({
+    const { data, error: insertError } = await supabase.from("checklist_templates").insert({
       name: form.name,
       type: form.type as ChecklistTemplate["type"],
       machine_id: form.machine_id || null,

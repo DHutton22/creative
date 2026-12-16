@@ -29,18 +29,6 @@ interface User {
   role: string;
 }
 
-interface RecentHistoryRun {
-  id: string;
-  status: string;
-  started_at: string;
-  completed_at: string | null;
-  users: { name: string | null } | { name: string | null }[] | null;
-}
-
-function firstUserRelation(users: RecentHistoryRun["users"]) {
-  return Array.isArray(users) ? users[0] ?? null : users;
-}
-
 interface Props {
   checklist: ChecklistDetails | null;
   isOpen: boolean;
@@ -67,7 +55,7 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
   const [showScheduleForm, setShowScheduleForm] = useState(false);
   const [selectedFrequency, setSelectedFrequency] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
-  const [recentHistory, setRecentHistory] = useState<RecentHistoryRun[]>([]);
+  const [recentHistory, setRecentHistory] = useState<any[]>([]);
   const [reminderSent, setReminderSent] = useState(false);
   const [scheduleUpdated, setScheduleUpdated] = useState(false);
   const supabase = createClient();
@@ -83,20 +71,28 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
 
   // Fetch operators and history when panel opens
   useEffect(() => {
-    if (!isOpen || !checklist) return;
+    if (isOpen && checklist) {
+      fetchOperators();
+      fetchHistory();
+    }
+  }, [isOpen, checklist]);
 
-    void supabase
+  const fetchOperators = async () => {
+    const { data, error } = await supabase
       .from("users")
       .select("id, name, role")
-      .order("name")
-      .then((operatorResult) => {
-      if (operatorResult.error) {
-        console.error("Error fetching operators:", operatorResult.error);
-      }
-      setOperators(operatorResult.data || []);
-    });
+      .order("name");
+    
+    if (error) {
+      console.error("Error fetching operators:", error);
+    }
+    setOperators(data || []);
+  };
 
-    void supabase
+  const fetchHistory = async () => {
+    if (!checklist) return;
+    
+    const { data } = await supabase
       .from("checklist_runs")
       .select(`
         id,
@@ -108,9 +104,10 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
       .eq("template_id", checklist.template_id)
       .eq("machine_id", checklist.machine_id)
       .order("started_at", { ascending: false })
-      .limit(5)
-      .then(({ data }) => setRecentHistory(data || []));
-  }, [isOpen, checklist, supabase]);
+      .limit(5);
+    
+    setRecentHistory(data || []);
+  };
 
   const handleAssign = async () => {
     if (!checklist || !selectedOperator) return;
@@ -209,7 +206,7 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
           },
         });
       }
-    } catch {
+    } catch (e) {
       // Activity log might not exist yet
     }
 
@@ -245,7 +242,7 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
       } else {
         // Calculate new due date based on frequency
         const now = new Date();
-        const nextDue = new Date();
+        let nextDue = new Date();
         
         switch (newFrequency) {
           case "daily":
@@ -289,7 +286,7 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
               checklist_name: checklist.name,
             },
           });
-        } catch {
+        } catch (e) {
           // Activity log might not exist yet
         }
       }
@@ -1036,7 +1033,7 @@ export function CommandCenterPanel({ checklist, isOpen, onClose, onAction }: Pro
                       }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ fontSize: "13px", color: "#111827", margin: 0, fontWeight: 500 }}>
-                          {firstUserRelation(run.users)?.name || "Unknown"}
+                          {run.users?.name || "Unknown"}
                         </p>
                         <p style={{ fontSize: "12px", color: "#6b7280", margin: "2px 0 0 0" }}>
                           {run.status === "completed" ? "Completed" : run.status === "in_progress" ? "In progress" : "Abandoned"}

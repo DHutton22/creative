@@ -57,7 +57,13 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
 
   const canManage = hasRole(["admin", "supervisor"]);
 
-  async function fetchMachine() {
+  useEffect(() => {
+    fetchMachine();
+    fetchTemplates();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedParams.id]);
+
+  const fetchMachine = async () => {
     setIsLoading(true);
     const { data, error } = await supabase
       .from("machines")
@@ -75,7 +81,7 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
     setIsLoading(false);
   };
 
-  async function fetchTemplates() {
+  const fetchTemplates = async () => {
     // Fetch templates that are either:
     // 1. Assigned to this specific machine
     // 2. Generic templates (no machine assigned - available for all machines)
@@ -88,12 +94,6 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
 
     setTemplates(data || []);
   };
-
-  useEffect(() => {
-    fetchMachine();
-    fetchTemplates();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedParams.id]);
 
   const handleSave = async () => {
     if (!machine) return;
