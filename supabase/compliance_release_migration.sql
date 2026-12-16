@@ -174,8 +174,27 @@ CREATE INDEX IF NOT EXISTS compliance_obligations_due_idx
   ON public.compliance_obligations(due_at, status);
 CREATE INDEX IF NOT EXISTS compliance_obligations_machine_idx
   ON public.compliance_obligations(machine_id, due_at);
-CREATE INDEX IF NOT EXISTS compliance_events_obligation_idx
-  ON public.compliance_obligation_events(obligation_id, created_at);
+-- Production's events table records its timestamp in recorded_at; the repo
+-- fixtures use created_at. Index whichever the existing table actually has.
+DO $$
+DECLARE
+  ts_col text;
+BEGIN
+  SELECT column_name INTO ts_col
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'compliance_obligation_events'
+    AND column_name IN ('recorded_at', 'created_at')
+  ORDER BY (column_name = 'recorded_at') DESC
+  LIMIT 1;
+  IF ts_col IS NULL THEN
+    RAISE EXCEPTION 'compliance_obligation_events has neither recorded_at nor created_at';
+  END IF;
+  EXECUTE pg_catalog.format(
+    'CREATE INDEX IF NOT EXISTS compliance_events_obligation_idx ON public.compliance_obligation_events(obligation_id, %I)',
+    ts_col);
+END
+$$;
 
 ALTER TABLE public.compliance_schedule_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.compliance_schedule_machines ENABLE ROW LEVEL SECURITY;

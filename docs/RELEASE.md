@@ -15,7 +15,7 @@ This is a release candidate, not an approved production integration. The migrati
 
 ## Isolated validation
 
-The SQL functional test provisions a synthetic production-shaped schema in Supabase Local, applies test-only defaults and the release migration, then rolls back synthetic users, checklists, schedules, answers, and obligations:
+The SQL functional test provisions a synthetic production-shaped schema in Supabase Local and applies test-only defaults and the release migrations. Transaction tests roll back their fixtures; the concurrent-save test commits synthetic fixtures temporarily and removes them afterward.
 
 ```bash
 npx supabase@2.84.2 start --exclude edge-runtime
@@ -31,6 +31,64 @@ npm run build
 ```
 
 GitHub Actions runs those checks and the isolated database test for pull requests and pushes to `release/compliance-live`.
+
+## Operator release checklist
+
+Complete staging validation before any production change. The current GitHub Actions workflow is validation-only: it does not deploy or provide a production approval gate. A green run is not production approval.
+
+### Preview environment isolation
+
+- [ ] In Vercel, verify Development, Preview, and Production environment variables separately. Preview deployments must use a dedicated staging Supabase project and staging-only URL, anon key, service-role key, and cron secret; never reuse production credentials or data.
+- [ ] Use synthetic staging data and staging-only Auth redirect URLs. Keep all `COMPLIANCE_*_ENABLED` flags unset and do not configure a scheduled generator for Preview.
+- [ ] Confirm the Preview deployment cannot reach the production database or invoke a production scheduler before sharing its URL.
+
+### GitHub Actions approval
+
+- [ ] Confirm the `Compliance Release Validation` run is for the intended PR or release ref, and review its build, test, SQL, and isolated-database results.
+- [ ] Before any production migration or deployment, obtain explicit approval from the authorized release owner and confirm the change window, backup, and rollback owner.
+- [ ] If a future workflow adds a production job, require a protected GitHub Environment with named reviewers. The current workflow has no production job or Environment gate; do not treat a successful Actions run as authorization.
+
+### Staging setup and migration order
+
+- [ ] Create or verify a dedicated staging Supabase project with no production data. Record its project reference, confirm a recoverable staging snapshot, and compare its schema, enums, grants, RLS policies, and existing indexes with the release assumptions.
+- [ ] Apply and validate migrations in this order: (1) `supabase/compliance_release_migration.sql`; (2) verify the unique `(run_id, item_id)` index and then apply `supabase/stage2_ordered_answer_saves.sql`; (3) apply `supabase/stage2_failure_comments.sql` only if that feature is part of the rollout, keeping its guard disabled until separately approved. Do not apply candidate SQL files in addition to the consolidated compliance migration.
+- [ ] Treat `supabase/protect_user_roles.sql` as a separate, explicitly reviewed migration; validate its production policy and grant assumptions in staging before scheduling it.
+- [ ] Keep application flags off while applying migrations. Then run the isolated SQL suite and authenticated staging smoke tests for generation, start, answer save/retry, completion, abort, permissions, and dashboard reporting. Enable only the staging flags needed for those tests.
+- [ ] Do not deploy the Stage 2 application until its ordered-answer migration is present and the coordinated client cutover has been rehearsed.
+
+### Android test matrix
+
+Record the device model, Android version, Chrome version, build, tester, date, and result for each row. Use the oldest Android version the release claims to support, rather than assuming a minimum version.
+
+| Target | Required checks |
+| --- | --- |
+| Android phone at the oldest supported version | Sign-in, checklist navigation and completion, readable layout, keyboard/touch input, and portrait/landscape. |
+| Current physical Android phone | The same operator flow plus camera and gallery permissions, photo upload/preview, save retry, pending-save navigation, and TalkBack labels/focus. |
+| Android tablet | Responsive layout in portrait/landscape, section navigation, completion confirmation, keyboard use, and TalkBack labels/focus. |
+
+- [ ] Attach pass/fail results and defects for every supported target. Do not use an emulator-only photo test as evidence of physical camera behavior.
+
+### Rollback
+
+- [ ] Before rollout, record the last known-good Vercel deployment, staging snapshot/restore point, migration versions, active feature flags, scheduler state, and the on-call decision owner.
+- [ ] For an application issue, disable the relevant `COMPLIANCE_*_ENABLED` flags and pause the generator first; redeploy the last known-good application and verify existing sessions and in-flight writes before considering database changes.
+- [ ] For Stage 2 rollback, coordinate the application rollback first. Only with separate approval remove the `stage2_answer_revision` trigger and `stage2_save_checklist_answer` RPC; retain the columns and historical answers.
+- [ ] Do not drop compliance tables, obligations, audit records, or historical answers as a routine rollback. Any database restore or destructive cleanup requires a separately approved recovery plan that accounts for writes made after the snapshot.
+- [ ] Verify the previous operator flows, authentication, and data integrity after rollback; document any records that need reconciliation.
+
+## Stage 2 ordered answer saves (draft)
+
+The Stage 2 application requires `supabase/stage2_ordered_answer_saves.sql` after the compliance migration. It requires a valid unique index on `(run_id, item_id)` and existing RLS permissions for the operator to read and update the run and its answers. The migration adds revision and write identifiers and an invoker RPC; it does not change the compliance start or completion functions. The failure-comment guard in `supabase/stage2_failure_comments.sql` remains independently default-off.
+
+Do not deploy the Stage 2 application before its ordered-save migration. Older clients that send unversioned saves to the updated API are rejected and must refresh; direct database writers and older servers can bypass revision checks. Before rollout, inventory all writers and arrange a coordinated cutover so no legacy writer can race the new client. Confirm live schema, index, grants, RLS, API behavior and migration locking in staging, including a real authenticated multi-client test. The changes are not isolated behind a save feature flag and are not approved for production.
+
+An ambiguous save remains blocked until retry verifies the stored revision. A conflicting external write requires the operator to reload and review rather than silently overwrite it. Closing a photo upload discards its pending result; a completed storage upload may leave an unreferenced object. Browser close or reload still relies on the browser's unload confirmation.
+
+For rollback, coordinate application rollback first, including existing browser sessions and in-flight requests. Then, if separately approved, remove the `stage2_answer_revision` trigger and `stage2_save_checklist_answer` RPC; retain the new columns and historical answers until a separately reviewed cleanup. Do not remove the compliance migration or enable production flags as part of this draft.
+
+### Stage 2 Part 2 operator experience (draft)
+
+The checklist run page uses a responsive section navigator and a wider operator workspace on desktop, with a horizontally scrollable section strip on smaller screens. Photo uploads are resized to a 1920px longest edge, encoded as JPEG, limited to 5MB by default, and show compression and upload progress. Uploads use the current authenticated Supabase session and existing storage policies; no database or production configuration changes are included.
 
 ## Required before any production rollout
 

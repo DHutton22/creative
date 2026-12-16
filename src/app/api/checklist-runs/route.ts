@@ -22,6 +22,17 @@ export async function POST(request: Request) {
     if (process.env.COMPLIANCE_COMPLETION_RPC_ENABLED === 'true') {
       const { data, error } = await db.rpc('complete_checklist_run_with_compliance', { p_run_id:runId,p_status:status });
       if (error) {
+        if (error.code === '23514' && error.details?.startsWith('failure_comment_required:')) {
+          try {
+            const items: unknown = JSON.parse(error.details.slice('failure_comment_required:'.length));
+            if (Array.isArray(items)) {
+              return NextResponse.json({ error: 'Failed checklist items require comments', items }, { status: 422 });
+            }
+          } catch {
+            console.error('Invalid failure-comment validation details');
+          }
+          return NextResponse.json({ error: 'Failed checklist items require comments' }, { status: 422 });
+        }
         const responseStatus = error.code === '42501' ? 403 : error.code === '23514' ? 409 : error.code === '22P02' ? 400 : 500;
         const message = error.code === '23514'
           ? 'Checklist cannot be completed until its required answers and photographs are saved'
@@ -34,7 +45,20 @@ export async function POST(request: Request) {
     const updateData: { status:string; completed_at?:string } = { status };
     if (status==='completed' || status==='aborted') updateData.completed_at=new Date().toISOString();
     const { data,error }=await db.from('checklist_runs').update(updateData).eq('id',runId).select().single();
-    if (error) return NextResponse.json({ error:error.message },{status:500});
+    if (error) {
+      if (error.code === '23514' && error.details?.startsWith('failure_comment_required:')) {
+        try {
+          const items: unknown = JSON.parse(error.details.slice('failure_comment_required:'.length));
+          if (Array.isArray(items)) {
+            return NextResponse.json({ error: 'Failed checklist items require comments', items }, { status: 422 });
+          }
+        } catch {
+          console.error('Invalid failure-comment validation details');
+        }
+        return NextResponse.json({ error: 'Failed checklist items require comments' }, { status: 422 });
+      }
+      return NextResponse.json({ error:error.message },{status:500});
+    }
     return NextResponse.json({run:data});
   } catch (error) {
     console.error('Unable to update checklist run:', error);
