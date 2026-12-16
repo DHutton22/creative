@@ -1,29 +1,45 @@
-# Compliance release package: corrected, fail-closed candidate
+# Compliance integration release
 
 ## Status
-**NOT APPROVED FOR PRODUCTION.** This package corrects the release boundary and supplies a secure, disabled generator endpoint. It does **not** pretend that unverified operator authorization is safe to deploy.
 
-## Included
-- `supabase/01_compliance_runtime_candidate.sql`: idempotent daily/initial weekly generator, unique active claim constraint, and fail-closed start/completion RPC signatures. No browser EXECUTE grants for unfinished RPCs.
-- `src/app/api/internal/compliance-generate/route.ts`: authenticated-by-secret internal generator endpoint, disabled by default, with London-local date calculation.
-- This release document.
+This is a release candidate, not an approved production integration. The migration has **not** been run against the production database, and all application feature flags remain disabled. A successful local test is not production approval.
 
-## Already present in your release branch
-- Checklist start and completion API routes, protected reporting API, dashboard and adapters, and the green application build.
-- Live compliance tables, schedules and nullable checklist run obligation link.
+## What is included
 
-## Mandatory remaining implementation before activation
-1. Replace the fail-closed start RPC body with an authorization check that matches the **actual** production checklist assignment/competency policy, then atomically claim the correct occurrence and create the run.
-2. Replace the fail-closed completion RPC body with atomic run + obligation + immutable audit update, idempotent retries, abort handling and seven-local-day rolling weekly generation.
-3. Verify exact deployed enums, triggers, function grants and the application’s run/answer paths. Test signed Auth users and concurrent starts in an isolated production-shaped database.
-4. Configure a private scheduled trigger for the generator, and test it. The generator function alone does not run automatically.
-5. Complete API joins/aggregation and reconcile role access. Never add the real dashboard to the mock authentication bypass list.
+- The compliance migration creates or upgrades the schedule, obligation, and event tables; links checklist runs to obligations; protects ledger tables with RLS; and installs service-role-only generation plus authenticated start/completion transactions.
+- The generator creates idempotent London-local daily obligations on configured weekdays and seeds a weekly `previous_completion` occurrence. Successful weekly completion creates the next occurrence seven local calendar days later; it may be completed early starting the next local day.
+- Checklist start creates the run with the authenticated caller's existing RLS permissions. It claims the matching outstanding occurrence and copies its due date to the run.
+- Completion is owner-only except for admins/supervisors, checks each required answer and required photograph in the database, updates the run and obligation atomically, records an audit event, and classifies completion as on time or late. Repeated completion is idempotent; aborting leaves the obligation outstanding.
+- Dashboard rows are validated before use. Excluded obligations do not count as required; future obligations do not lower due-to-date rates; overdue means an outstanding obligation past its due time.
+- Existing photo, checklist, machine, folder, and reporting paths remain in place. The existing direct checklist write path remains available while compliance flags are off.
 
-## Deployment controls
-- Keep `COMPLIANCE_START_RPC_ENABLED`, `COMPLIANCE_COMPLETION_RPC_ENABLED`, `COMPLIANCE_REPORTING_ENABLED`, and `COMPLIANCE_GENERATOR_ENABLED` unset.
-- Do not run the SQL against production or merge PR #3 until the missing RPC bodies are implemented and the integrated release is validated.
-- Keep the current live checklist route, answer saving, photographs and folder manager unchanged.
-- Preserve the 9 December backup and account for records created since then if recovery is needed.
+## Isolated validation
 
-## Single next engineering action
-Integrate the exact production authorization logic and atomic completion behavior into this candidate, then run one signed-user/concurrency validation. The SQL is intentionally fail-closed so it cannot accidentally activate an insecure workflow.
+The SQL functional test provisions a synthetic production-shaped schema in Supabase Local, applies test-only defaults and the release migration, then rolls back synthetic users, checklists, schedules, answers, and obligations:
+
+```bash
+npx supabase@2.84.2 start --exclude edge-runtime
+bash supabase/tests/run-functional-test.sh
+npx supabase@2.84.2 stop
+```
+
+The runner expects the local database on `127.0.0.1:54322` and `psql` on `PATH`. It never connects to or modifies the production Supabase project. Dashboard calculations run with:
+
+```bash
+npm run test:compliance
+npm run build
+```
+
+GitHub Actions runs those checks and the isolated database test for pull requests and pushes to `release/compliance-live`.
+
+## Required before any production rollout
+
+1. Review the live Supabase catalog against the migration assumptions, especially `checklist_runs.due_date`, `checklist_answers.photo_url`, checklist status/role enums, ledger columns/constraints, and existing RLS policies. Resolve incompatible or overlapping schedule rows and duplicate active claims before applying the index. The migration deliberately rejects unsupported schedule modes.
+2. Approve schedule policy and seed versioned daily/weekly schedules, machines, operating weekdays, due times, and effective dates. The system will not create schedule rows from checklist frequency.
+3. Apply and rehearse the migration only in an isolated Supabase staging project, including rollback/recovery, existing-data preservation, RLS/grant review, concurrent starts, late completion, aborted runs, and the 30-day generator catch-up boundary. Existing direct `checklist_runs` writes and answer-edit policies must be reconciled so users cannot bypass the RPCs or alter completed answers; the feature flags alone do not enforce this.
+4. Configure and test a private daily scheduler for `/api/internal/compliance-generate` with `CRON_SECRET`. It backfills the previous 30 local dates as well as today; longer outages require an approved manual backfill.
+5. Configure Vercel with the staging Supabase URL, anon key, service-role key, and cron secret. Keep `COMPLIANCE_START_RPC_ENABLED`, `COMPLIANCE_COMPLETION_RPC_ENABLED`, `COMPLIANCE_REPORTING_ENABLED`, and `COMPLIANCE_GENERATOR_ENABLED` unset until staging smoke tests pass. Do not enable production flags as part of this PR.
+6. Resolve the current production dependency audit before deployment. `npm audit --omit=dev` reports 1 critical, 7 high, and 1 moderate vulnerability; the installed Next.js 16.0.8 is affected, with Next.js 16.5.1 reported as a compatible fix. Re-run the audit after dependency upgrades.
+7. Confirm the production backup, migration approval, authorized operators, feature-flag owner, monitoring/alerting, and a rollback plan before a separately approved production release.
+
+The production dashboard requires a trusted service-role key and an authenticated admin/supervisor/quality/maintenance session. Never expose the service-role key to the browser or enable reporting without verifying production role policies.

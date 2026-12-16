@@ -8,13 +8,25 @@ CREATE TABLE public.compliance_schedule_versions (
  template_id uuid NOT NULL REFERENCES public.checklist_templates(id) ON DELETE RESTRICT,
  version integer NOT NULL CHECK (version > 0),
  frequency text NOT NULL CHECK (frequency IN ('daily','weekly')),
+ schedule_mode text NOT NULL DEFAULT 'fixed_schedule'
+   CHECK (schedule_mode IN ('fixed_schedule','previous_completion')),
  anchor_date date NOT NULL,
  due_local_time time NOT NULL,
+ operating_weekdays smallint[] NOT NULL DEFAULT ARRAY[1,2,3,4,5]::smallint[],
  effective_from date NOT NULL,
  effective_until date,
  created_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE(template_id,version), UNIQUE(id,template_id),
  CHECK (effective_until IS NULL OR effective_until >= effective_from),
+ CHECK (
+   (frequency='daily' AND schedule_mode='fixed_schedule')
+   OR (frequency='weekly' AND schedule_mode='previous_completion')
+ ),
+ CHECK (
+   cardinality(operating_weekdays)>0
+   AND operating_weekdays <@ ARRAY[1,2,3,4,5,6,7]::smallint[]
+ ),
+ CONSTRAINT compliance_schedule_versions_no_overlap
  EXCLUDE USING gist (template_id WITH =, daterange(effective_from, effective_until, '[]') WITH &&)
 );
 CREATE TABLE public.compliance_schedule_machines (
@@ -25,6 +37,7 @@ CREATE TABLE public.compliance_schedule_machines (
  effective_until date,
  UNIQUE(id,schedule_version_id,machine_id),
  CHECK (effective_until IS NULL OR effective_until >= effective_from),
+ CONSTRAINT compliance_schedule_machines_no_overlap
  EXCLUDE USING gist (schedule_version_id WITH =, machine_id WITH =, daterange(effective_from,effective_until,'[]') WITH &&)
 );
 CREATE TABLE public.compliance_obligations (

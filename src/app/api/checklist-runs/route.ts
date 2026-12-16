@@ -6,11 +6,29 @@ export async function POST(request: Request) {
     const db = await createClient();
     const { data: { user }, error: authError } = await db.auth.getUser();
     if (authError || !user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-    const { runId,status } = await request.json();
-    if (!runId || !status || !allowed.includes(status)) return NextResponse.json({ error: 'Invalid run or status' }, { status: 400 });
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const { runId, status } = body as { runId?: unknown; status?: unknown };
+    if (typeof runId !== 'string' || typeof status !== 'string' || !allowed.includes(status)) {
+      return NextResponse.json({ error: 'Invalid run or status' }, { status: 400 });
+    }
     if (process.env.COMPLIANCE_COMPLETION_RPC_ENABLED === 'true') {
       const { data, error } = await db.rpc('complete_checklist_run_with_compliance', { p_run_id:runId,p_status:status });
-      if (error || !data?.run) return NextResponse.json({ error: 'Completion failed' }, { status: 500 });
+      if (error) {
+        const responseStatus = error.code === '42501' ? 403 : error.code === '23514' ? 409 : error.code === '22P02' ? 400 : 500;
+        const message = error.code === '23514'
+          ? 'Checklist cannot be completed until its required answers and photographs are saved'
+          : responseStatus === 403 ? 'Not authorised to update this checklist' : 'Completion failed';
+        return NextResponse.json({ error: message }, { status: responseStatus });
+      }
+      if (!data?.run) return NextResponse.json({ error: 'Completion failed' }, { status: 500 });
       return NextResponse.json(data);
     }
     const updateData: { status:string; completed_at?:string } = { status };
@@ -18,5 +36,8 @@ export async function POST(request: Request) {
     const { data,error }=await db.from('checklist_runs').update(updateData).eq('id',runId).select().single();
     if (error) return NextResponse.json({ error:error.message },{status:500});
     return NextResponse.json({run:data});
-  } catch { return NextResponse.json({ error:'Internal error' },{status:500}); }
+  } catch (error) {
+    console.error('Unable to update checklist run:', error);
+    return NextResponse.json({ error:'Internal error' },{status:500});
+  }
 }
