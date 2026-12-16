@@ -124,6 +124,8 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
 
   return (
     <aside 
+      id="app-sidebar"
+      aria-label="Application navigation"
       style={{
         width: '260px',
         background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
@@ -137,6 +139,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         height: '100vh',
         zIndex: 50,
         transform: isOpen ? 'translateX(0)' : 'translateX(-100%)',
+        visibility: isOpen ? 'visible' : 'hidden',
         transition: 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
         boxShadow: isOpen ? '4px 0 24px rgba(0, 0, 0, 0.08)' : 'none',
       }}
@@ -222,7 +225,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
       </div>
 
       {/* Navigation */}
-      <nav style={{ flex: 1, padding: '16px 12px', overflowY: 'auto' }}>
+      <nav aria-label="Primary" style={{ flex: 1, padding: '16px 12px', overflowY: 'auto' }}>
         <div style={{ marginBottom: '24px' }}>
           <p style={{ 
             fontFamily: 'var(--font-body, "Plus Jakarta Sans", sans-serif)',
@@ -241,6 +244,8 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
               key={item.href}
               href={item.href}
               onClick={handleLinkClick}
+              aria-current={isActive(item.href) ? "page" : undefined}
+              className={isActive(item.href) ? "sidebar-link sidebar-link-active" : "sidebar-link"}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -249,25 +254,8 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                 borderRadius: '10px',
                 marginBottom: '4px',
                 textDecoration: 'none',
-                color: isActive(item.href) ? BRAND.PRIMARY_BLUE : '#64748b',
-                background: isActive(item.href) ? 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)' : 'transparent',
-                fontWeight: isActive(item.href) ? '600' : '500',
                 fontSize: '14px',
-                transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-                boxShadow: isActive(item.href) ? 'inset 0 0 0 1px rgba(0, 87, 168, 0.1)' : 'none',
                 animation: `fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) ${index * 50}ms backwards`,
-              }}
-              onMouseEnter={(e) => {
-                if (!isActive(item.href)) {
-                  e.currentTarget.style.background = '#f1f5f9';
-                  e.currentTarget.style.color = '#374151';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isActive(item.href)) {
-                  e.currentTarget.style.background = 'transparent';
-                  e.currentTarget.style.color = '#64748b';
-                }
               }}
             >
               <span style={{
@@ -303,6 +291,8 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                 key={item.href}
                 href={item.href}
                 onClick={handleLinkClick}
+                aria-current={isActive(item.href) ? "page" : undefined}
+                className={isActive(item.href) ? "sidebar-link sidebar-link-active" : "sidebar-link"}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -311,25 +301,8 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                   borderRadius: '10px',
                   marginBottom: '4px',
                   textDecoration: 'none',
-                  color: isActive(item.href) ? BRAND.PRIMARY_BLUE : '#64748b',
-                  background: isActive(item.href) ? 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)' : 'transparent',
-                  fontWeight: isActive(item.href) ? '600' : '500',
                   fontSize: '14px',
-                  transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-                  boxShadow: isActive(item.href) ? 'inset 0 0 0 1px rgba(0, 87, 168, 0.1)' : 'none',
                   animation: `fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) ${(navItems.length + index) * 50}ms backwards`,
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive(item.href)) {
-                    e.currentTarget.style.background = '#f1f5f9';
-                    e.currentTarget.style.color = '#374151';
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive(item.href)) {
-                    e.currentTarget.style.background = 'transparent';
-                    e.currentTarget.style.color = '#64748b';
-                  }
                 }}
               >
                 <span style={{
@@ -440,6 +413,7 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
                 transition: 'background 0.15s, color 0.15s',
               }}
               title="Sign out"
+              aria-label="Sign out"
               onMouseEnter={(e) => {
                 e.currentTarget.style.background = '#fef2f2';
                 e.currentTarget.style.color = '#dc2626';

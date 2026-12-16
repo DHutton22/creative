@@ -373,27 +373,13 @@ function LoginContent() {
             </div>
 
             <div style={{ marginBottom: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <div style={{ marginBottom: '8px' }}>
                 <label 
                   htmlFor="password" 
                   style={{ fontSize: '14px', fontWeight: '600', color: '#374151' }}
                 >
                   Password
                 </label>
-                <Link 
-                  href="/forgot-password" 
-                  style={{ 
-                    fontSize: '13px', 
-                    color: BRAND.PRIMARY_BLUE, 
-                    textDecoration: 'none', 
-                    fontWeight: '600',
-                    transition: 'opacity 0.15s',
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.opacity = '0.8'}
-                  onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-                >
-                  Forgot password?
-                </Link>
               </div>
               <div style={{ position: 'relative' }}>
                 <input
@@ -467,6 +453,9 @@ function LoginContent() {
                   )}
                 </button>
               </div>
+              <p style={{ marginTop: '10px', color: '#4b5563', fontSize: '14px' }}>
+                Forgotten your password? Contact your system administrator.
+              </p>
             </div>
 
             <button

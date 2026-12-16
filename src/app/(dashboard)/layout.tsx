@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { AuthProvider } from "@/contexts/auth-context";
@@ -9,20 +9,42 @@ import { ToastProvider } from "@/contexts/toast-context";
 
 function DashboardContent({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarWasOpen = useRef(false);
+
+  useEffect(() => {
+    if (sidebarOpen && !sidebarWasOpen.current) {
+      document
+        .querySelector<HTMLElement>("#app-sidebar button, #app-sidebar a")
+        ?.focus();
+    } else if (!sidebarOpen && sidebarWasOpen.current) {
+      document.getElementById("menu-toggle")?.focus();
+    }
+
+    sidebarWasOpen.current = sidebarOpen;
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [sidebarOpen]);
 
   return (
     <>
-      <div 
-        className="bg-mesh"
-        style={{ 
-          display: 'flex', 
-          minHeight: '100vh', 
-          background: 'var(--surface-secondary, #f8fafc)',
-        }}
-      >
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <div className="app-shell bg-mesh">
         {/* Mobile overlay */}
         {sidebarOpen && (
-          <div
+          <button
+            type="button"
+            aria-label="Close navigation"
             onClick={() => setSidebarOpen(false)}
             style={{
               position: 'fixed',
@@ -40,21 +62,17 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
         
         <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <Header onMenuClick={() => setSidebarOpen(true)} />
+        <div className="dashboard-main-column">
+          <Header
+            onMenuClick={() => setSidebarOpen((open) => !open)}
+            sidebarOpen={sidebarOpen}
+          />
           <main 
-            style={{ 
-              flex: 1, 
-              padding: '20px', 
-              overflowY: 'auto',
-            }} 
-            className="md:p-6"
+            id="main-content"
+            tabIndex={-1}
+            className="dashboard-main"
           >
-            <div 
-              style={{
-                animation: 'fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
-              }}
-            >
+            <div className="dashboard-page-content">
               {children}
             </div>
           </main>

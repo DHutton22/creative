@@ -8,6 +8,8 @@ export * from "./textarea";
 export * from "./select";
 export * from "./checkbox";
 export * from "./badge";
+export * from "./alert";
+export * from "./page-header";
 export * from "./image-upload";
 export * from "./camera-capture";
 export * from "./skeleton";
