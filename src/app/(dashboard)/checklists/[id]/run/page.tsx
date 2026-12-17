@@ -11,6 +11,7 @@ import { canCompleteWithSaves, OrderedAnswerSaves, type OrderedAnswer, type Answ
 import { DraftAutosave } from "@/lib/checklist/draft-autosave";
 import { installSaveNavigationGuard } from "@/lib/checklist/save-navigation";
 import { PhotoSession } from "@/lib/checklist/photo-session";
+import { isTypingElement, shouldAutoAdvance } from "@/lib/checklist/section-advance";
 
 interface ChecklistRun {
   id: string;
@@ -105,6 +106,8 @@ const cardStyle: React.CSSProperties = {
 
 const BRAND_BLUE = '#0057A8';
 const failureCommentsEnabled = process.env.NEXT_PUBLIC_OPERATOR_FAILURE_COMMENTS_ENABLED === "true";
+// Off by default. When "true", finishing a section by tapping an answer moves on to the next one.
+const sectionAutoAdvanceEnabled = process.env.NEXT_PUBLIC_SECTION_AUTO_ADVANCE_ENABLED === "true";
 
 export default function ChecklistRunPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
@@ -518,6 +521,64 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     }
   };
 
+  // --- Moving between sections (phone friendly) -------------------------------
+  const sectionHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const [sectionJumpCount, setSectionJumpCount] = useState(0);
+  const seenIncompleteSections = useRef(new Set<string>());
+
+  const goToSection = (index: number) => {
+    setCurrentSectionIndex(index);
+    setSectionJumpCount((count) => count + 1);
+  };
+
+  // Once the new section has rendered, bring its first question into view.
+  useEffect(() => {
+    if (sectionJumpCount === 0) return;
+    const frame = requestAnimationFrame(() => {
+      const heading = sectionHeadingRef.current;
+      if (!heading) return;
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      heading.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+      heading.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sectionJumpCount]);
+
+  // Optional: move on by itself when the operator finishes a section by tapping an answer.
+  useEffect(() => {
+    if (!sectionAutoAdvanceEnabled) return;
+    const sections = template?.json_definition?.sections ?? [];
+    const section = sections[currentSectionIndex];
+    if (!section) return;
+    const isComplete = (read: (id: string) => Parameters<typeof hasAnswer>[0]) =>
+      section.items.length > 0 && section.items.every((item) => hasAnswer(read(item.id)));
+    if (!isComplete((id) => answers.get(id)?.value)) {
+      seenIncompleteSections.current.add(section.id);
+      return;
+    }
+    if (!seenIncompleteSections.current.has(section.id)) return;
+    const timer = setTimeout(() => {
+      const latest = answersRef.current;
+      const advance = shouldAutoAdvance({
+        isLastSection: currentSectionIndex >= sections.length - 1,
+        sectionComplete: isComplete((id) => latest.get(id)?.value),
+        seenIncomplete: true,
+        sectionHasFailedItem: section.items.some((item) => isFailed(item, latest.get(item.id)?.value)),
+        missingPhotos: section.items.filter((item) => item.photoRequired && !latest.get(item.id)?.photo_url).length,
+        hasPendingInput: pendingInputsRef.current.size > 0 || invalidInputsRef.current.size > 0,
+        isTyping: isTypingElement(document.activeElement as HTMLElement | null),
+        isSaving,
+        hasSaveErrors,
+        isCompleting: isCompleting || completionLock.current,
+      });
+      if (!advance) return;
+      seenIncompleteSections.current.delete(section.id);
+      setCurrentSectionIndex(currentSectionIndex + 1);
+      setSectionJumpCount((count) => count + 1);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [answers, template, currentSectionIndex, isSaving, hasSaveErrors, isCompleting]);
+
   if (isLoading || !run || !template) {
     return (
       <div style={{ maxWidth: '800px', margin: '0 auto' }}>
@@ -667,7 +728,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               type="button"
               aria-current={currentSectionIndex === idx ? "step" : undefined}
               className="checklist-run-section-link"
-              onClick={() => setCurrentSectionIndex(idx)}
+              onClick={() => goToSection(idx)}
               style={{
                 padding: '8px 16px',
                 borderRadius: '8px',
@@ -703,7 +764,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       {currentSection && (
         <div className="checklist-run-section-card" style={{ ...cardStyle, marginBottom: '16px' }}>
           <div style={{ padding: '20px', borderBottom: '1px solid #e2e8f0' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0 }}>{currentSection.title}</h2>
+            <h2 ref={sectionHeadingRef} tabIndex={-1} style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0, outline: 'none', scrollMarginTop: '12px' }}>{currentSection.title}</h2>
             {currentSection.description && (
               <p style={{ fontSize: '14px', color: '#6b7280', margin: '4px 0 0 0' }}>{currentSection.description}</p>
             )}
@@ -1652,7 +1713,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       {/* Navigation and Complete */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
         <button
-          onClick={() => setCurrentSectionIndex(Math.max(0, currentSectionIndex - 1))}
+          onClick={() => goToSection(Math.max(0, currentSectionIndex - 1))}
           disabled={currentSectionIndex === 0}
           style={{
             padding: '12px 20px',
@@ -1669,7 +1730,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
         {currentSectionIndex < sections.length - 1 ? (
           <button
-            onClick={() => setCurrentSectionIndex(currentSectionIndex + 1)}
+            onClick={() => goToSection(currentSectionIndex + 1)}
             style={{
               flex: 1,
               padding: '12px 20px',
