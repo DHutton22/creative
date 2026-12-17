@@ -252,6 +252,14 @@ psql -v ON_ERROR_STOP=1 \
 
 echo "Compliance release migration loaded"
 
+# Install the actual command-center trigger and test the legacy failure and fix.
+echo "Installing command-center activity trigger"
+psql -v ON_ERROR_STOP=1 -f supabase/command-center-tables.sql
+echo "Testing activity trigger search path regression"
+psql -v ON_ERROR_STOP=1 -f supabase/tests/activity-trigger-search-path-test.sql
+echo "Applying activity trigger hotfix for the remaining functional tests"
+psql -1 -v ON_ERROR_STOP=1 -f supabase/hotfix_log_activity_search_path.sql
+
 # 9. Install the default-off Stage 2 guard in the isolated database
 echo "Installing default-off Stage 2 failure-comment guard"
 
