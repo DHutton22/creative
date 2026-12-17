@@ -30,6 +30,8 @@ npm run test:compliance
 npm run build
 ```
 
+The SQL suite installs the command-center activity trigger, reproduces the legacy empty-search-path failure, then checks the hotfix and runs the existing compliance tests with activity logging enabled. `supabase/hotfix_log_activity_search_path.sql` replaces the two activity function bodies without changing the trigger or checklist rules; status comparisons use text so a missing legacy `abandoned` enum value cannot break other updates. Before applying it anywhere, compare the installed function definitions, ownership, permissions and activity schema against the repository and validate in staging; apply both statements atomically. It does not change compliance feature settings.
+
 GitHub Actions runs those checks and the isolated database test for pull requests and pushes to `release/compliance-live`.
 
 ## Operator release checklist
