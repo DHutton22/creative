@@ -105,7 +105,9 @@ export default function AdminWorkCentresPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this work centre? Machines will be unassigned.")) return;
+    if (!confirm(
+      "Delete this work centre? Deletion is blocked while checklist templates or retained checklist/compliance history refer to it. Keep referenced centres so historical ownership remains intact."
+    )) return;
 
     try {
       const res = await fetch(`/api/admin/work-centres?id=${encodeURIComponent(id)}`, {

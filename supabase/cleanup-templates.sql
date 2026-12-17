@@ -1,10 +1,17 @@
--- Cleanup and properly set up checklist templates
--- Run this in Supabase SQL Editor
+-- Seed checklist templates into a fresh, disposable database only.
+-- This script deliberately does not delete checklist history or existing templates.
+BEGIN;
 
--- Step 1: Clear everything and start fresh
-DELETE FROM checklist_answers;
-DELETE FROM checklist_runs;
-DELETE FROM checklist_templates;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.checklist_runs)
+     OR EXISTS (SELECT 1 FROM public.checklist_answers)
+     OR EXISTS (SELECT 1 FROM public.checklist_templates) THEN
+    RAISE EXCEPTION
+      'Template seed requires an empty checklist database; use a fresh disposable database instead of clearing history';
+  END IF;
+END;
+$$;
 
 -- Step 2: Insert machine-specific templates with proper machine links
 -- MAKA CR 27
@@ -83,4 +90,6 @@ SELECT
 FROM checklist_templates ct
 LEFT JOIN machines m ON ct.machine_id = m.id
 ORDER BY ct.name;
+
+COMMIT;
 

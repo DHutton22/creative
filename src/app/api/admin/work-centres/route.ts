@@ -106,7 +106,19 @@ export async function DELETE(request: Request) {
     if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
 
     const { error } = await supabase.from("work_centres").delete().eq("id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error?.code === "23503") {
+      return NextResponse.json(
+        {
+          error:
+            "This work centre is still referenced by checklist templates or retained checklist/compliance history. Keep it so historical ownership remains intact.",
+        },
+        { status: 409 }
+      );
+    }
+    if (error) {
+      console.error("[/api/admin/work-centres] DELETE error:", error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[/api/admin/work-centres] DELETE exception:", err);
