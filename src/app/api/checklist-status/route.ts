@@ -31,6 +31,11 @@ export async function GET(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const { data: profile, error: roleError } = await supabase
+      .from("users").select("role").eq("id", user.id).single();
+    if (roleError || !profile || !["admin", "supervisor"].includes(profile.role)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     // Fetch visible runs with user info.
     // Use explicit foreign key reference because checklist_runs has two FKs to users (user_id and supervisor_id)

@@ -1,6 +1,16 @@
 -- Run only against the synthetic fixture. All test writes roll back.
 \set ON_ERROR_STOP on
 BEGIN;
+DO $$
+BEGIN
+  BEGIN
+    DELETE FROM public.work_centres WHERE id = 'a1000000-0000-4000-8000-000000000002';
+    RAISE EXCEPTION 'Unvalidated FK allowed deletion of a historical centre';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+END $$;
+ALTER TABLE public.checklist_runs VALIDATE CONSTRAINT checklist_runs_work_centre_snapshot_fkey;
+ALTER TABLE public.checklist_templates VALIDATE CONSTRAINT checklist_templates_work_centre_fkey;
+ALTER TABLE public.compliance_obligations VALIDATE CONSTRAINT compliance_obligations_work_centre_fkey;
 UPDATE public.checklist_templates SET work_centre_id = 'a1000000-0000-4000-8000-000000000001'
 WHERE id = 'a3000000-0000-4000-8000-000000000001';
 
@@ -20,6 +30,11 @@ DO $$
 DECLARE run_id uuid;
 BEGIN
   IF (SELECT count(*) FROM public.machines) <> 1 THEN RAISE EXCEPTION 'Operator visibility changed'; END IF;
+  BEGIN
+    INSERT INTO public.checklist_runs(template_id,machine_id,user_id,status,started_at)
+    VALUES ('a3000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000002',auth.uid(),'in_progress',now());
+    RAISE EXCEPTION 'Inaccessible machine was accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   INSERT INTO public.checklist_runs(id,template_id,machine_id,user_id,status,started_at,work_centre_id)
   VALUES ('a4000000-0000-4000-8000-000000000003','a3000000-0000-4000-8000-000000000001',
     'a2000000-0000-4000-8000-000000000001',auth.uid(),'in_progress',now(),'a1000000-0000-4000-8000-000000000002');
@@ -32,10 +47,21 @@ BEGIN
     RAISE EXCEPTION 'Snapshot was mutable';
   EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN
+    UPDATE public.checklist_runs SET id = 'a4000000-0000-4000-8000-000000000099'
+    WHERE id = 'a4000000-0000-4000-8000-000000000003';
+    RAISE EXCEPTION 'Run identity was mutable';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
     UPDATE public.checklist_runs SET template_id = 'a3000000-0000-4000-8000-000000000002'
     WHERE id = 'a4000000-0000-4000-8000-000000000003';
     RAISE EXCEPTION 'Template was mutable';
   EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    DELETE FROM public.checklist_runs WHERE id = 'a4000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'A historical run was deleted';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM = 'A historical run was deleted' THEN RAISE; END IF;
+  END;
   INSERT INTO public.checklist_runs(id,template_id,machine_id,user_id,status,started_at)
   VALUES ('a4000000-0000-4000-8000-000000000004','a3000000-0000-4000-8000-000000000002',
     'a2000000-0000-4000-8000-000000000001',auth.uid(),'in_progress',now());
@@ -58,6 +84,11 @@ DECLARE changed integer;
 BEGIN
   IF (SELECT count(*) FROM public.machines) <> 2 OR (SELECT count(*) FROM public.work_centres) <> 2 THEN
     RAISE EXCEPTION 'Maintenance lacks cross-centre read access';
+  END IF;
+  IF (SELECT count(*) FROM public.users) <> 1
+     OR (SELECT count(*) FROM public.checklist_runs) <> 0
+     OR (SELECT count(*) FROM public.checklist_answers) <> 0 THEN
+    RAISE EXCEPTION 'Maintenance gained access to other employees or checklists';
   END IF;
   UPDATE public.machines SET name = 'modified' WHERE id = 'a2000000-0000-4000-8000-000000000002';
   GET DIAGNOSTICS changed = ROW_COUNT;
@@ -107,6 +138,24 @@ BEGIN
      OR (SELECT count(*) FROM public.compliance_obligation_events WHERE action = 'completion_linked') <> 1 THEN
     RAISE EXCEPTION 'Completion or audit failed';
   END IF;
+  BEGIN
+    DELETE FROM public.compliance_obligations WHERE status = 'outstanding';
+    RAISE EXCEPTION 'An obligation was deleted';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM = 'An obligation was deleted' THEN RAISE; END IF;
+  END;
+  BEGIN
+    TRUNCATE public.checklist_runs CASCADE;
+    RAISE EXCEPTION 'Run history was truncated';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM = 'Run history was truncated' THEN RAISE; END IF;
+  END;
+  BEGIN
+    TRUNCATE public.compliance_obligations CASCADE;
+    RAISE EXCEPTION 'Obligation history was truncated';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM = 'Obligation history was truncated' THEN RAISE; END IF;
+  END;
 END $$;
 
 INSERT INTO public.checklist_templates(id,name,type,status,json_definition,version,created_at,updated_at,work_centre_id)

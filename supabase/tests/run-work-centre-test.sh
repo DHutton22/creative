@@ -16,7 +16,10 @@ for file in \
   supabase/tests/work-centre-fixture.sql \
   supabase/compliance_release_migration.sql \
   supabase/work_centre_ownership.sql \
-  supabase/tests/work-centre-ownership-test.sql; do
+  supabase/tests/work-centre-ownership-test.sql \
+  supabase/tests/work-centre-rollback-before.sql \
+  supabase/work_centre_ownership_rollback.sql \
+  supabase/tests/work-centre-rollback-test.sql; do
   echo "Running $file"
   docker exec -i "$name" psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 < "$file"
 done
