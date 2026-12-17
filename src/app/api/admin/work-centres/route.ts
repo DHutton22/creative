@@ -107,11 +107,20 @@ export async function DELETE(request: Request) {
 
     const { error } = await supabase.from("work_centres").delete().eq("id", id);
     if (error?.code === "23503") {
+      const conflict = error.message.match(/foreign key constraint "([^"]+)" on table "([^"]+)"/);
+      const constraint = conflict?.[1];
+      const table = conflict?.[2];
+      let message = "This work centre is referenced by other records and cannot be deleted.";
+      if (constraint === "checklist_templates_work_centre_fkey" && table === "checklist_templates") {
+        message = "This work centre is assigned to a checklist template and cannot be deleted.";
+      } else if (
+        (constraint === "checklist_runs_work_centre_snapshot_fkey" && table === "checklist_runs") ||
+        (constraint === "compliance_obligations_work_centre_fkey" && table === "compliance_obligations")
+      ) {
+        message = "This work centre is referenced by retained checklist or compliance history and cannot be deleted.";
+      }
       return NextResponse.json(
-        {
-          error:
-            "This work centre is still referenced by checklist templates or retained checklist/compliance history. Keep it so historical ownership remains intact.",
-        },
+        { error: message },
         { status: 409 }
       );
     }
