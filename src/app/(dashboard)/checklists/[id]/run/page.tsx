@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, use } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/contexts/toast-context";
@@ -11,6 +11,7 @@ import { canCompleteWithSaves, OrderedAnswerSaves, type OrderedAnswer, type Answ
 import { DraftAutosave } from "@/lib/checklist/draft-autosave";
 import { installSaveNavigationGuard } from "@/lib/checklist/save-navigation";
 import { PhotoSession } from "@/lib/checklist/photo-session";
+import { revealChecklistTarget } from "@/lib/checklist/section-navigation";
 
 interface ChecklistRun {
   id: string;
@@ -127,6 +128,9 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   // interrupted by the async save + re-render cycle. Committed to the DB onBlur.
   const [inputDrafts, setInputDrafts] = useState<Map<string, string>>(new Map());
   const [currentSectionIndex, setCurrentSectionIndex] = useState(0);
+  const [sectionDestination, setSectionDestination] = useState<{ index: number; itemId?: string } | null>(null);
+  const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
+  const firstQuestionRef = useRef<HTMLDivElement>(null);
   const [commentingItemId, setCommentingItemId] = useState<string | null>(null);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const photoSession = useRef(new PhotoSession());
@@ -153,6 +157,23 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   useEffect(() => {
     if (isCompleted) completionHeading.current?.focus();
   }, [isCompleted]);
+
+  useLayoutEffect(() => {
+    if (!sectionDestination || sectionDestination.index !== currentSectionIndex) return;
+    const frame = requestAnimationFrame(() => {
+      const target = sectionDestination.itemId
+        ? document.getElementById(`checklist-item-${sectionDestination.itemId}`)
+        : firstQuestionRef.current ?? sectionHeadingRef.current;
+      if (!target) return;
+      revealChecklistTarget(target, document.querySelector<HTMLElement>(".dashboard-main-column > header"));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sectionDestination, currentSectionIndex]);
+
+  const goToSection = (index: number, itemId?: string) => {
+    setCurrentSectionIndex(index);
+    setSectionDestination({ index, itemId });
+  };
 
   useEffect(() => {
     const session = photoSession.current;
@@ -667,7 +688,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               type="button"
               aria-current={currentSectionIndex === idx ? "step" : undefined}
               className="checklist-run-section-link"
-              onClick={() => setCurrentSectionIndex(idx)}
+              onClick={() => goToSection(idx)}
               style={{
                 padding: '8px 16px',
                 borderRadius: '8px',
@@ -703,7 +724,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       {currentSection && (
         <div className="checklist-run-section-card" style={{ ...cardStyle, marginBottom: '16px' }}>
           <div style={{ padding: '20px', borderBottom: '1px solid #e2e8f0' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0 }}>{currentSection.title}</h2>
+            <h2 ref={sectionHeadingRef} tabIndex={-1} style={{ fontSize: '18px', fontWeight: '600', color: '#111827', margin: 0 }}>{currentSection.title}</h2>
             {currentSection.description && (
               <p style={{ fontSize: '14px', color: '#6b7280', margin: '4px 0 0 0' }}>{currentSection.description}</p>
             )}
@@ -738,6 +759,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               return (
                 <div
                   key={item.id}
+                  ref={index === 0 ? firstQuestionRef : undefined}
                   id={`checklist-item-${item.id}`}
                   tabIndex={-1}
                   style={{
@@ -1590,7 +1612,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
               return (
                 <div key={section.id}>
                   <button
-                    onClick={() => setCurrentSectionIndex(sections.indexOf(section))}
+                    onClick={() => goToSection(sections.indexOf(section))}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1623,14 +1645,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => {
-                        setCurrentSectionIndex(sections.indexOf(section));
-                        requestAnimationFrame(() => {
-                          const target = document.getElementById(`checklist-item-${item.id}`);
-                          target?.scrollIntoView({ block: "center" });
-                          target?.focus();
-                        });
-                      }}
+                      onClick={() => goToSection(sections.indexOf(section), item.id)}
                       style={{
                         margin: "6px 0 0 18px", padding: "4px 8px", minHeight: "44px", border: 0,
                         background: "transparent", color: BRAND_BLUE, textAlign: "left",
@@ -1652,7 +1667,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
       {/* Navigation and Complete */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
         <button
-          onClick={() => setCurrentSectionIndex(Math.max(0, currentSectionIndex - 1))}
+          onClick={() => goToSection(Math.max(0, currentSectionIndex - 1))}
           disabled={currentSectionIndex === 0}
           style={{
             padding: '12px 20px',
@@ -1669,7 +1684,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
 
         {currentSectionIndex < sections.length - 1 ? (
           <button
-            onClick={() => setCurrentSectionIndex(currentSectionIndex + 1)}
+            onClick={() => goToSection(currentSectionIndex + 1)}
             style={{
               flex: 1,
               padding: '12px 20px',
