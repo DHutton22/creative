@@ -1,5 +1,8 @@
--- Read-only catalog diagnostics. An authorized DBA must independently confirm
--- the target is the intended isolated staging database before connecting.
+-- Read-only preflight for an authorized DBA on independently verified
+-- production or isolated staging. Never use a project link to select a target.
+-- Confirm the required run/work-centre tables and columns exist before running.
+-- The orphan count requires complete SELECT visibility despite RLS; otherwise
+-- it is not reliable. The count may scan a large table: plan its execution.
 -- Output can contain sensitive schema, policy and function definitions.
 -- Capture and store it only in an approved restricted location.
 BEGIN TRANSACTION READ ONLY;
@@ -84,7 +87,6 @@ ORDER BY c.relname, a.attname, grantee, acl.privilege_type;
 
 SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit
 FROM pg_catalog.pg_roles r
-WHERE r.rolname IN ('anon', 'authenticated', 'service_role')
 ORDER BY r.rolname;
 
 SELECT pg_get_userbyid(m.roleid) AS granted_role,
@@ -159,6 +161,13 @@ WHERE k.contype = 'f' AND k.convalidated AND cardinality(k.conkey) = 1
   AND k.conrelid = to_regclass('public.checklist_runs')
   AND k.confrelid = to_regclass('public.work_centres')
   AND a.attname = 'work_centre_id' AND ra.attname = 'id';
+
+-- Expected: zero. NULL snapshots are intentionally not treated as orphans.
+-- This does not verify whether a non-NULL historical assignment was correct.
+SELECT count(*) AS orphaned_run_work_centre_ids
+FROM public.checklist_runs r
+LEFT JOIN public.work_centres w ON w.id = r.work_centre_id
+WHERE r.work_centre_id IS NOT NULL AND w.id IS NULL;
 
 -- Function signatures, ownership, effective configuration and ACLs; compare
 -- complete definitions against the reviewed release, not just function names.
