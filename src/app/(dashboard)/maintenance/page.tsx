@@ -6,6 +6,7 @@ import type { MaintenanceTask, MaintenanceTaskStatus } from "@/types/database";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
+import { maintenanceTaskPriority, matchesSearch } from "@/lib/checklist/browse";
 
 const statusConfig: Record<MaintenanceTaskStatus, { bg: string; color: string; label: string }> = {
   upcoming: { bg: "#dbeafe", color: "#1e40af", label: "Upcoming" },
@@ -16,7 +17,7 @@ const statusConfig: Record<MaintenanceTaskStatus, { bg: string; color: string; l
 };
 
 interface MaintenanceTaskWithDetails extends MaintenanceTask {
-  machines?: { name: string } | null;
+  machines?: { name: string; work_centre_id: string | null; work_centres: { name: string } | null } | null;
   moulds?: { name: string } | null;
   assigned_user?: { name: string } | null;
 }
@@ -33,6 +34,8 @@ export default function MaintenancePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("active");
+  const [workCentreFilter, setWorkCentreFilter] = useState("");
+  const [loadError, setLoadError] = useState(false);
   const { hasRole } = useAuth();
   const supabase = createClient();
 
@@ -45,11 +48,12 @@ export default function MaintenancePage() {
 
   const fetchTasks = async () => {
     setIsLoading(true);
+    setLoadError(false);
     let query = supabase
       .from("maintenance_tasks")
       .select(`
         *,
-        machines (name),
+        machines (name, work_centre_id, work_centres (name)),
         moulds (name)
       `)
       .order("due_at", { ascending: true });
@@ -64,6 +68,8 @@ export default function MaintenancePage() {
 
     if (error) {
       console.error("Error fetching tasks:", error);
+      setTasks([]);
+      setLoadError(true);
     } else {
       setTasks(data || []);
     }
@@ -84,13 +90,15 @@ export default function MaintenancePage() {
     }
   };
 
-  const filteredTasks = tasks.filter((task) => {
-    const matchesSearch =
-      task.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      task.machines?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      task.moulds?.name?.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesSearch;
-  });
+  const filteredTasks = tasks.filter((task) =>
+    matchesSearch(searchQuery, task.name, task.machines?.name, task.moulds?.name) &&
+    (!workCentreFilter || task.machines?.work_centre_id === workCentreFilter)
+  ).sort((a, b) => maintenanceTaskPriority(a.status) - maintenanceTaskPriority(b.status));
+  const workCentres = Array.from(new Map(tasks.flatMap((task) =>
+    task.machines?.work_centre_id && task.machines.work_centres
+      ? [[task.machines.work_centre_id, task.machines.work_centres.name] as const]
+      : []
+  )));
 
   const overdueCount = tasks.filter((t) => t.status === "overdue").length;
   const dueCount = tasks.filter((t) => t.status === "due").length;
@@ -102,7 +110,11 @@ export default function MaintenancePage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
         <div>
           <h1 style={{ fontSize: '28px', fontWeight: 'bold', color: '#111827', margin: 0 }}>Maintenance</h1>
-          <p style={{ color: '#6b7280', marginTop: '4px' }}>Schedule and track preventative maintenance tasks</p>
+          <p style={{ color: '#6b7280', marginTop: '4px' }}>Schedule and track preventative maintenance tasks. This is not the checklist compliance schedule.</p>
+          <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+            <Link href="/work-centres" style={{ color: '#0057A8' }}>Find equipment across work centres</Link>
+            <Link href="/checklists" style={{ color: '#0057A8' }}>My recent checklists</Link>
+          </div>
         </div>
         {canManage && (
           <Link href="/maintenance/new" style={{
@@ -125,6 +137,7 @@ export default function MaintenancePage() {
       </div>
 
       {/* Stats */}
+      <p style={{ color: '#6b7280', fontSize: '14px' }}>Counts and filters cover up to 50 tasks for the selected status. Work centre reflects the machine&apos;s current location.</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
         <div style={{ ...cardStyle, padding: '20px', borderColor: overdueCount > 0 ? '#fecaca' : '#e2e8f0', background: overdueCount > 0 ? '#fef2f2' : 'white' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -189,9 +202,14 @@ export default function MaintenancePage() {
               }}
             />
           </div>
+          <select aria-label="Filter by current work centre" value={workCentreFilter} onChange={(event) => setWorkCentreFilter(event.target.value)} style={{ padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: '8px', background: 'white' }}>
+            <option value="">All current work centres</option>
+            {workCentres.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
           <select
+            aria-label="Filter by task status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setWorkCentreFilter(""); setStatusFilter(e.target.value); }}
             style={{
               padding: '10px 32px 10px 12px',
               border: '1px solid #e2e8f0',
@@ -227,6 +245,8 @@ export default function MaintenancePage() {
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        <p role="alert">Unable to load maintenance tasks. Please reload this page.</p>
       ) : filteredTasks.length === 0 ? (
         <div style={{ ...cardStyle, padding: '48px', textAlign: 'center' }}>
           <svg style={{ width: '48px', height: '48px', color: '#9ca3af', margin: '0 auto 16px' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -234,7 +254,7 @@ export default function MaintenancePage() {
           </svg>
           <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>No maintenance tasks found</h3>
           <p style={{ color: '#6b7280', marginBottom: '16px' }}>
-            {searchQuery || statusFilter !== "active"
+            {searchQuery || workCentreFilter || statusFilter !== "active"
               ? "Try adjusting your filters"
               : "All caught up! No maintenance tasks scheduled."}
           </p>

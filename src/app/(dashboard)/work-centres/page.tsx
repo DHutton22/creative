@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import type { Machine, MachineStatus } from "@/types/database";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
+import { availableWorkCentre, matchesSearch } from "@/lib/checklist/browse";
 
 interface WorkCentre {
   id: string;
@@ -53,6 +54,7 @@ export default function WorkCentresPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedWorkCentre, setSelectedWorkCentre] = useState<string | null>(null);
+  const [machineSearch, setMachineSearch] = useState("");
   // Only compute the time-based greeting after mount. Rendering it during SSR
   // uses the server's clock (UTC) which can differ from the client's local time,
   // causing a React hydration mismatch (#418).
@@ -86,6 +88,14 @@ export default function WorkCentresPage() {
       const data = await response.json();
       setWorkCentres(data.workCentres || []);
       setMachines(data.machines || []);
+      try {
+        const saved = availableWorkCentre(window.localStorage.getItem("creative.lastWorkCentre"), data.workCentres || []);
+        if (saved) {
+          setSelectedWorkCentre((current) => current ?? saved);
+        }
+      } catch (storageError) {
+        console.warn("Unable to read the last selected work centre:", storageError);
+      }
     } catch (err: any) {
       if (err.name === 'AbortError') {
         console.error("Fetch timed out");
@@ -127,7 +137,13 @@ export default function WorkCentresPage() {
   };
 
   const selectedWC = workCentres.find(wc => wc.id === selectedWorkCentre);
-  const selectedMachines = selectedWorkCentre ? getMachinesForWorkCentre(selectedWorkCentre) : [];
+  const selectedMachines = selectedWorkCentre
+    ? getMachinesForWorkCentre(selectedWorkCentre).filter((machine) =>
+        matchesSearch(machineSearch, machine.name, machine.manufacturer, machine.model))
+    : [];
+  const searchResults = machineSearch.trim() && !selectedWorkCentre
+    ? machines.filter((machine) => matchesSearch(machineSearch, machine.name, machine.manufacturer, machine.model))
+    : [];
   
   // Get time-based greeting
   const getGreeting = () => {
@@ -175,6 +191,27 @@ export default function WorkCentresPage() {
           Select your work centre to see available machines and checklists
         </p>
       </div>
+
+      <label style={{ display: "block", marginBottom: "20px", fontWeight: 600, color: "#374151" }}>
+        Search equipment {selectedWorkCentre ? "in this work centre" : "across all work centres"}
+        <input
+          type="search"
+          value={machineSearch}
+          onChange={(event) => setMachineSearch(event.target.value)}
+          placeholder="Machine name, manufacturer or model"
+          style={{ display: "block", width: "100%", marginTop: 6, padding: 12, border: "1px solid #cbd5e1", borderRadius: 10 }}
+        />
+      </label>
+      {!isLoading && !error && !selectedWorkCentre && machineSearch.trim() !== "" && (
+        <div style={{ marginBottom: 24 }}>
+          <h2 style={{ fontSize: 18, marginBottom: 10 }}>Equipment results</h2>
+          {searchResults.length === 0 ? <p>No matching equipment.</p> : searchResults.map((machine) => (
+            <Link key={machine.id} href={`/machines/${machine.id}`} style={{ display: "block", padding: 12, marginBottom: 8, background: "white", borderRadius: 10, color: BRAND_BLUE }}>
+              {machine.name} — {workCentres.find((centre) => centre.id === machine.work_centre_id)?.name ?? "No work centre"}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* Loading State */}
       {isLoading ? (
@@ -309,7 +346,15 @@ export default function WorkCentresPage() {
               return (
                 <button
                   key={workCentre.id}
-                  onClick={() => setSelectedWorkCentre(workCentre.id)}
+                  onClick={() => {
+                    setSelectedWorkCentre(workCentre.id);
+                    setMachineSearch("");
+                    try {
+                      window.localStorage.setItem("creative.lastWorkCentre", workCentre.id);
+                    } catch (storageError) {
+                      console.warn("Unable to remember the selected work centre:", storageError);
+                    }
+                  }}
                   style={{
                     background: 'white',
                     border: '2px solid #e2e8f0',
@@ -416,7 +461,7 @@ export default function WorkCentresPage() {
           {/* Back Button & Title */}
           <div style={{ marginBottom: '24px' }}>
             <button
-              onClick={() => setSelectedWorkCentre(null)}
+              onClick={() => { setSelectedWorkCentre(null); setMachineSearch(""); }}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -489,10 +534,10 @@ export default function WorkCentresPage() {
             }}>
               <div style={{ fontSize: '48px', marginBottom: '16px' }}>🔧</div>
               <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#374151', marginBottom: '8px' }}>
-                No machines in this work centre
+                {machineSearch ? "No matching equipment" : "No machines in this work centre"}
               </h3>
               <p style={{ color: '#6b7280', fontSize: '14px' }}>
-                Ask your supervisor to add machines to this area
+                {machineSearch ? "Try a different search." : "Ask your supervisor to add machines to this area"}
               </p>
             </div>
           ) : (

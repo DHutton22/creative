@@ -7,6 +7,7 @@ import type { Machine, MachineStatus } from "@/types/database";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
+import { matchesSearch } from "@/lib/checklist/browse";
 
 interface MachineWithDetails extends Machine {
   work_centres?: { id: string; name: string } | null;
@@ -67,13 +68,14 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
   const [maintenanceTasks, setMaintenanceTasks] = useState<MaintenanceTask[]>([]);
   const [recentChecklists, setRecentChecklists] = useState<ChecklistRun[]>([]);
   const [availableTemplates, setAvailableTemplates] = useState<ChecklistTemplate[]>([]);
+  const [checklistSearch, setChecklistSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
   const { hasRole } = useAuth();
   const supabase = createClient();
 
   const canManage = hasRole(["admin", "supervisor"]);
-  const canRunChecklist = hasRole(["admin", "supervisor", "operator"]);
+  const canRunChecklist = hasRole(["admin", "supervisor", "operator", "maintenance"]);
 
   useEffect(() => {
     fetchData();
@@ -176,7 +178,7 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
             <svg style={{ width: '16px', height: '16px' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
-            Back
+            Work Centres
           </Link>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -234,8 +236,13 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
             </svg>
             Available Checklists
           </h2>
+          <label style={{ display: 'block', marginBottom: '16px' }}>
+            Search checklists
+            <input type="search" value={checklistSearch} onChange={(event) => setChecklistSearch(event.target.value)} placeholder="Checklist name or type" style={{ display: 'block', width: '100%', marginTop: '6px', padding: '10px', border: '1px solid #cbd5e1', borderRadius: '8px' }} />
+          </label>
+          {!availableTemplates.some((template) => matchesSearch(checklistSearch, template.name, typeLabels[template.type], template.type)) && <p>No matching checklists.</p>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '12px' }}>
-            {availableTemplates.map((template) => (
+            {availableTemplates.filter((template) => matchesSearch(checklistSearch, template.name, typeLabels[template.type], template.type)).map((template) => (
               <Link
                 key={template.id}
                 href={`/checklists/new?templateId=${template.id}&machineId=${machine.id}`}
@@ -279,7 +286,7 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '24px' }}>
         {/* Main Content */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           {/* Machine Details */}
