@@ -27,29 +27,42 @@ psql() {
 
 stage2_test_db="stage2_failure_test_${BASHPID}"
 stage2_test_db_created=false
-stage2_race_fixtures=false
 stage2_race_log=""
 cleanup_stage2_test_db() {
+  local test_status=$?
+  local cleanup_status=0
+  trap - EXIT
+
   if [[ "$stage2_test_db_created" == "true" ]]; then
     psql -d postgres -v ON_ERROR_STOP=1 \
-      -c "DROP DATABASE IF EXISTS \"$stage2_test_db\" WITH (FORCE)" >/dev/null
-  fi
-  if [[ "$stage2_race_fixtures" == "true" ]]; then
-    echo "Cleaning up concurrent-save fixtures"
-    psql -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
-DELETE FROM public.checklist_runs WHERE id = 'e4000000-0000-4000-8000-000000000001';
-DELETE FROM public.checklist_templates WHERE id = 'e3000000-0000-4000-8000-000000000001';
-DELETE FROM public.machines WHERE id = 'e2000000-0000-4000-8000-000000000001';
-DELETE FROM auth.users WHERE id = 'e1000000-0000-4000-8000-000000000001';
-SQL
+      -c "DROP DATABASE IF EXISTS \"$stage2_test_db\" WITH (FORCE)" >/dev/null || cleanup_status=$?
   fi
   if [[ -n "$stage2_race_log" ]]; then rm -f -- "$stage2_race_log"; fi
+  if [[ "$test_status" -eq 0 && "$cleanup_status" -ne 0 ]]; then
+    exit "$cleanup_status"
+  fi
+  exit "$test_status"
 }
 trap cleanup_stage2_test_db EXIT
 
 echo "=========================================="
 echo "Creative Composites Compliance Validation"
 echo "=========================================="
+
+# The workflow provisions a new Supabase Local project for each run. Refuse
+# stale/shared databases before creating schema or committing race fixtures.
+fresh_database="$(psql -d postgres -v ON_ERROR_STOP=1 -Atc "
+  SELECT to_regclass('public.checklist_runs') IS NULL
+     AND to_regclass('public.users') IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM auth.users
+       WHERE id = 'e1000000-0000-4000-8000-000000000001'
+     );
+")"
+if [[ "$fresh_database" != "t" ]]; then
+  echo "ERROR: expected a freshly provisioned, disposable Supabase Local database; refusing to alter existing data." >&2
+  exit 1
+fi
 
 # 1. Load production-shaped test schema
 echo "Loading production-shaped test schema"
@@ -295,7 +308,6 @@ psql -v ON_ERROR_STOP=1 \
 
 echo "Testing concurrent saves in separate database sessions"
 psql -v ON_ERROR_STOP=1 -f supabase/tests/stage2-save-race-setup.sql
-stage2_race_fixtures=true
 stage2_race_log="$(mktemp)"
 echo "Progress: starting delayed stale save"
 psql -v ON_ERROR_STOP=1 >"$stage2_race_log" 2>&1 <<'SQL' &
