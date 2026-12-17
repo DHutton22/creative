@@ -1,9 +1,13 @@
 -- Apply only after the compliance release migration and an isolated rehearsal.
 BEGIN;
 
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE public.checklist_templates
-  ADD COLUMN work_centre_id uuid REFERENCES public.work_centres(id) ON DELETE RESTRICT;
-CREATE INDEX checklist_templates_work_centre_idx ON public.checklist_templates(work_centre_id);
+  ADD COLUMN work_centre_id uuid;
+ALTER TABLE public.checklist_templates
+  ADD CONSTRAINT checklist_templates_work_centre_fkey FOREIGN KEY (work_centre_id)
+  REFERENCES public.work_centres(id) ON DELETE RESTRICT NOT VALID;
 
 -- Existing run assignments are preserved. An unrecorded historical assignment
 -- cannot be reconstructed from today's machine or template configuration.
@@ -15,18 +19,21 @@ BEGIN
   JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
   WHERE c.conrelid = 'public.checklist_runs'::regclass
     AND c.confrelid = 'public.work_centres'::regclass
-    AND c.contype = 'f' AND cardinality(c.conkey) = 1 AND a.attname = 'work_centre_id';
+    AND c.contype = 'f' AND c.convalidated
+    AND cardinality(c.conkey) = 1 AND a.attname = 'work_centre_id'
+    AND c.confkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute
+      WHERE attrelid = 'public.work_centres'::regclass AND attname = 'id')]::smallint[];
   EXECUTE format('ALTER TABLE public.checklist_runs DROP CONSTRAINT %I', existing_fk);
 END;
 $$;
 ALTER TABLE public.checklist_runs ADD CONSTRAINT checklist_runs_work_centre_snapshot_fkey
-  FOREIGN KEY (work_centre_id) REFERENCES public.work_centres(id) ON DELETE RESTRICT;
-CREATE INDEX checklist_runs_work_centre_started_idx ON public.checklist_runs(work_centre_id, started_at);
+  FOREIGN KEY (work_centre_id) REFERENCES public.work_centres(id) ON DELETE RESTRICT NOT VALID;
 
 ALTER TABLE public.compliance_obligations
-  ADD COLUMN work_centre_id uuid REFERENCES public.work_centres(id) ON DELETE RESTRICT;
-CREATE INDEX compliance_obligations_work_centre_date_idx
-  ON public.compliance_obligations(work_centre_id, nominal_date);
+  ADD COLUMN work_centre_id uuid;
+ALTER TABLE public.compliance_obligations
+  ADD CONSTRAINT compliance_obligations_work_centre_fkey FOREIGN KEY (work_centre_id)
+  REFERENCES public.work_centres(id) ON DELETE RESTRICT NOT VALID;
 
 -- SECURITY INVOKER deliberately retains the caller's existing RLS visibility.
 CREATE FUNCTION public.snapshot_checklist_work_centre()
@@ -38,7 +45,8 @@ DECLARE
   expected_centre uuid;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF NEW.work_centre_id IS DISTINCT FROM OLD.work_centre_id
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.work_centre_id IS DISTINCT FROM OLD.work_centre_id
        OR NEW.template_id IS DISTINCT FROM OLD.template_id
        OR NEW.machine_id IS DISTINCT FROM OLD.machine_id THEN
       RAISE EXCEPTION 'Checklist ownership, template and machine are immutable'
@@ -86,7 +94,8 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE expected_centre uuid;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF NEW.work_centre_id IS DISTINCT FROM OLD.work_centre_id
+    IF NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.work_centre_id IS DISTINCT FROM OLD.work_centre_id
        OR NEW.template_id IS DISTINCT FROM OLD.template_id
        OR NEW.machine_id IS DISTINCT FROM OLD.machine_id THEN
       RAISE EXCEPTION 'Obligation ownership, template and machine are immutable'
@@ -119,6 +128,27 @@ CREATE TRIGGER compliance_obligation_work_centre_snapshot
 CREATE TRIGGER compliance_obligation_work_centre_guard
   AFTER INSERT OR UPDATE ON public.compliance_obligations
   FOR EACH ROW EXECUTE FUNCTION public.snapshot_obligation_work_centre();
+
+-- A permissive pre-existing DELETE or TRUNCATE grant must not erase history.
+CREATE FUNCTION public.prevent_checklist_history_erasure()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  RAISE EXCEPTION 'Checklist and obligation history cannot be deleted'
+    USING ERRCODE = '23514';
+END;
+$$;
+CREATE TRIGGER checklist_runs_no_delete
+  BEFORE DELETE ON public.checklist_runs
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_checklist_history_erasure();
+CREATE TRIGGER checklist_runs_no_truncate
+  BEFORE TRUNCATE ON public.checklist_runs
+  FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_checklist_history_erasure();
+CREATE TRIGGER compliance_obligations_no_delete
+  BEFORE DELETE ON public.compliance_obligations
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_checklist_history_erasure();
+CREATE TRIGGER compliance_obligations_no_truncate
+  BEFORE TRUNCATE ON public.compliance_obligations
+  FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_checklist_history_erasure();
 
 -- Additional SELECT policies do not grant writes or replace existing policies.
 CREATE POLICY "Maintenance can view all machines" ON public.machines
