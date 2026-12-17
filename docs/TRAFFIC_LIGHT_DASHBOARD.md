@@ -26,7 +26,7 @@ Checklists can now be assigned a frequency:
 - Configurable threshold for "due soon" warning (default: 3 days)
 
 ### 3. Traffic Light Dashboard ✅
-**Location:** `/dashboard`
+**Location:** `/admin/dashboard`
 
 Features:
 - **Visual Status Cards**: Large, clickable cards showing counts
@@ -76,10 +76,11 @@ Returns:
 
 ### New Files
 1. `/src/components/TrafficLightDashboard.tsx` - Main dashboard component
-2. `/src/app/(dashboard)/dashboard/page.tsx` - Dashboard page
-3. `/src/app/api/checklist-status/route.ts` - Status API
-4. `/supabase/add-frequency-and-due-dates.sql` - Database migration
-5. `/docs/TRAFFIC_LIGHT_DASHBOARD.md` - This documentation
+2. `/src/app/(dashboard)/admin/dashboard/page.tsx` - Management dashboard route
+3. `/src/components/ManagementDashboard.tsx` - Restored management dashboard view
+4. `/src/app/api/checklist-status/route.ts` - Status API
+5. `/supabase/add-frequency-and-due-dates.sql` - Database migration
+6. `/docs/TRAFFIC_LIGHT_DASHBOARD.md` - This documentation
 
 ### Modified Files
 1. `/src/types/database.ts` - Added frequency and compliance types
@@ -147,9 +148,9 @@ WHERE cr.template_id = ct.id
 
 ### 4. Access the Dashboard
 
-Navigate to: **`/dashboard`**
+Navigate to: **`/admin/dashboard`**
 
-Or click **"Dashboard"** in the main navigation menu.
+Or click **"Dashboard"** in the Admin navigation menu. Access requires an authenticated admin or supervisor. This management view is separate from `/admin/dashboard/compliance-live`.
 
 ## Usage Guide
 
@@ -431,7 +432,7 @@ Potential improvements:
 - Real-time status updates
 - Mobile-responsive design
 
-**Access:** Navigate to `/dashboard` or click "Dashboard" in the menu
+**Access:** Navigate to `/admin/dashboard` or click "Dashboard" in the Admin menu
 
 **Next Steps:**
 1. Run database migration
