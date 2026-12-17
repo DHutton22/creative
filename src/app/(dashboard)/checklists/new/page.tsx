@@ -11,6 +11,7 @@ interface Machine {
   name: string;
   manufacturer: string | null;
   model: string | null;
+  work_centre_id: string | null;
 }
 
 interface ChecklistTemplate {
@@ -18,6 +19,7 @@ interface ChecklistTemplate {
   name: string;
   type: string;
   machine_id: string | null;
+  work_centre_id: string | null;
   frequency: ChecklistFrequency | null;
 }
 
@@ -108,12 +110,11 @@ function NewChecklistContent() {
     }
   };
 
-  // Filter templates based on selected machine (generic + machine-specific)
-  const availableTemplates = selectedMachineId
-    ? templates.filter(t => !t.machine_id || t.machine_id === selectedMachineId)
-    : templates;
-
   const selectedMachine = machines.find(m => m.id === selectedMachineId);
+  const availableTemplates = selectedMachineId
+    ? templates.filter(t => (!t.machine_id || t.machine_id === selectedMachineId) &&
+        (!t.work_centre_id || t.work_centre_id === selectedMachine?.work_centre_id))
+    : templates;
 
   // Generate job number based on machine, date, and sequence
   const generateJobNumber = (machineName: string) => {

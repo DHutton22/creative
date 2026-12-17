@@ -24,6 +24,22 @@ export function matchesCompletionDate(
   return (!from || localDate >= from) && (!to || localDate <= to);
 }
 
+export function filterRunsByScope<T extends {
+  work_centre_id: string | null;
+  machine_id: string | null;
+  compliance_status: string;
+  started_at: string;
+}>(
+  rows: readonly T[],
+  filters: { centre: string; machine: string; status: string; from: string; to: string },
+): T[] {
+  return rows.filter(row =>
+    (!filters.centre || (row.work_centre_id ?? "unknown") === filters.centre) &&
+    (!filters.machine || row.machine_id === filters.machine) &&
+    (!filters.status || row.compliance_status === filters.status) &&
+    matchesCompletionDate(row.started_at, filters.from, filters.to));
+}
+
 export function maintenanceTaskPriority(status: string): number {
   return status === "overdue" ? 0 : status === "due" ? 1 : status === "upcoming" ? 2 : 3;
 }

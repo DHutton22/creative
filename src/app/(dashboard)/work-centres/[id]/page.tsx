@@ -92,7 +92,15 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
       .or(`machine_id.eq.${resolvedParams.id},machine_id.is.null`)
       .order("name");
 
-    setTemplates(data || []);
+    const { data: machineData, error } = await supabase.from("machines")
+      .select("work_centre_id").eq("id", resolvedParams.id).single();
+    if (error) {
+      console.error("Error fetching machine work centre:", error);
+      setTemplates([]);
+      return;
+    }
+    setTemplates((data || []).filter(template =>
+      !template.work_centre_id || template.work_centre_id === machineData.work_centre_id));
   };
 
   const handleSave = async () => {

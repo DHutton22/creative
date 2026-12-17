@@ -12,6 +12,8 @@ interface ChecklistRun {
   status: string;
   started_at: string;
   completed_at: string | null;
+  work_centre_id: string | null;
+  work_centres: { name: string } | null;
   checklist_templates: { name: string } | null;
   machines: { name: string } | null;
   users: { name: string } | null;
@@ -33,6 +35,7 @@ export default function ChecklistHistoryPage() {
   const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "in_progress" | "completed">("all");
+  const [workCentre, setWorkCentre] = useState("");
   const [completedFrom, setCompletedFrom] = useState("");
   const [completedTo, setCompletedTo] = useState("");
 
@@ -80,6 +83,7 @@ export default function ChecklistHistoryPage() {
     const matchesStatus = statusFilter === "all" || r.status === statusFilter;
     
     return matchesSearch(searchQuery, r.checklist_templates?.name, r.machines?.name) &&
+      (!workCentre || (r.work_centre_id ?? "unknown") === workCentre) &&
       matchesStatus && matchesCompletionDate(r.completed_at, completedFrom, completedTo);
   });
 
@@ -271,6 +275,11 @@ export default function ChecklistHistoryPage() {
       </div>
 
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
+        <label>Work centre <select value={workCentre} onChange={event => setWorkCentre(event.target.value)}>
+          <option value="">All</option>
+          {[...new Map(runs.map(run => [run.work_centre_id ?? "unknown", run.work_centres?.name ?? "Unknown"])).entries()].map(([id, name]) =>
+            <option key={id} value={id}>{name}</option>)}
+        </select></label>
         <label>Completed from <input type="date" value={completedFrom} onChange={(event) => setCompletedFrom(event.target.value)} /></label>
         <label>Completed to <input type="date" value={completedTo} onChange={(event) => setCompletedTo(event.target.value)} /></label>
       </div>
@@ -325,11 +334,11 @@ export default function ChecklistHistoryPage() {
       ) : filteredRuns.length === 0 ? (
         <EmptyState
           icon={<ClipboardCheck style={{ width: '48px', height: '48px' }} />}
-          title={searchQuery || completedFrom || completedTo || statusFilter !== "all" ? "No matching checklists" : "No checklists yet"}
-          description={searchQuery || completedFrom || completedTo || statusFilter !== "all"
+          title={searchQuery || completedFrom || completedTo || workCentre || statusFilter !== "all" ? "No matching checklists" : "No checklists yet"}
+          description={searchQuery || completedFrom || completedTo || workCentre || statusFilter !== "all"
             ? "Try adjusting your filters" 
             : "Start your first checklist from the Work Centres page"}
-          action={!searchQuery && !completedFrom && !completedTo && statusFilter === "all" ? {
+          action={!searchQuery && !completedFrom && !completedTo && !workCentre && statusFilter === "all" ? {
             label: "Go to Work Centres",
             href: "/work-centres"
           } : undefined}
@@ -445,6 +454,8 @@ export default function ChecklistHistoryPage() {
                                   {run.machines.name}
                                 </span>
                               )}
+                              <span style={{ color: '#d1d5db' }}>•</span>
+                              <span>{run.work_centres?.name ?? 'Unknown'}</span>
                               <span style={{ color: '#d1d5db' }}>•</span>
                               <span>{getTimeAgo(run.started_at)}</span>
                             </div>

@@ -76,11 +76,15 @@ test("the restored management view keeps the existing activity dashboard and act
     "@/components/TrafficLightDashboard": {
       TrafficLightDashboard: () => jsx("div", { children: "Existing activity feed and checklist status" }),
     },
+    "@/app/(dashboard)/admin/dashboard/compliance-live/page": {
+      default: () => jsx("div", { children: "Scheduled compliance filters" }),
+    },
     "next/link": { default: ({ children, ...props }) => jsx("a", { ...props, children }) },
   });
   const html = renderToStaticMarkup(jsx(ManagementDashboard, {}));
   assert.match(html, /Admin Dashboard/);
   assert.match(html, /Existing activity feed and checklist status/);
+  assert.match(html, /Scheduled compliance filters/);
   assert.match(html, /href="\/checklists\/new"/);
   assert.match(html, /href="\/reports"/);
 });

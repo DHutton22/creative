@@ -89,6 +89,7 @@ export interface ChecklistTemplate {
   status: TemplateStatus;
   frequency?: ChecklistFrequency; // How often this checklist should be completed
   machine_id?: string | null;
+  work_centre_id?: string | null;
   json_definition?: ChecklistDefinition | null;
   created_by?: string | null;
   created_at: string;
@@ -100,6 +101,7 @@ export interface ChecklistTemplateInsert {
   type: ChecklistType;
   status?: TemplateStatus;
   machine_id?: string | null;
+  work_centre_id?: string | null;
   json_definition?: ChecklistDefinition | null;
 }
 
@@ -111,6 +113,7 @@ export interface ChecklistRun {
   id: string;
   template_id: string;
   machine_id: string;
+  work_centre_id?: string | null;
   user_id: string;
   status: ChecklistRunStatus;
   started_at: string;

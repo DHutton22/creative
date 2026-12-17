@@ -1,6 +1,21 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 
+type RunStatusRow = {
+  id: string;
+  template_id: string;
+  machine_id: string;
+  work_centre_id: string | null;
+  status: string;
+  started_at: string;
+  completed_at: string | null;
+  due_date: string | null;
+  checklist_templates: { name: string; frequency: string | null };
+  machines: { id: string; name: string } | null;
+  work_centres: { name: string } | null;
+  users: { name: string } | null;
+};
+
 export async function GET(request: NextRequest) {
   try {
     const supabase = await createClient();
@@ -17,15 +32,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Fetch in-progress and recently completed checklists with user info
+    // Fetch visible runs with user info.
     // Use explicit foreign key reference because checklist_runs has two FKs to users (user_id and supervisor_id)
-    const { data: checklists, error } = await supabase
-      .from("checklist_runs")
-      .select(
-        `
+    const checklists: RunStatusRow[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data: page, error } = await supabase
+        .from("checklist_runs")
+        .select(
+          `
         id,
         template_id,
         machine_id,
+        work_centre_id,
         user_id,
         status,
         started_at,
@@ -39,39 +58,49 @@ export async function GET(request: NextRequest) {
           id,
           name
         ),
+        work_centres (name),
         users!checklist_runs_user_id_fkey (
           name
         )
-      `
-      )
-      .in("status", ["in_progress", "completed"])
-      .order("started_at", { ascending: false });
+        `
+        )
+        .in("status", ["in_progress", "completed", "aborted", "blocked_critical"])
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + pageSize - 1)
+        .overrideTypes<RunStatusRow[], { merge: false }>();
 
-    if (error) {
-      console.error("Error fetching checklists:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) {
+        console.error("Error fetching checklists:", error);
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      checklists.push(...page);
+      if (checklists.length > 50000) {
+        return NextResponse.json({ error: "Too many runs to display. Use the date-bounded compliance report." }, { status: 503 });
+      }
+      if (page.length < pageSize) break;
     }
 
     // Calculate compliance status for each checklist
     const now = new Date();
-    const checklistsWithStatus = checklists.map((checklist: any) => {
+    const checklistsWithStatus = checklists.map((checklist) => {
       const frequency = checklist.checklist_templates?.frequency || 'once';
-      const isScheduled = frequency !== 'once' && checklist.due_date;
+      const isScheduled = frequency !== 'once' && checklist.due_date !== null;
       
-      let compliance_status = "in_progress"; // Default for ad-hoc
+      let compliance_status: string = checklist.status === "in_progress" ? "in_progress" : checklist.status;
       let days_overdue = 0;
 
       if (checklist.status === "completed") {
         compliance_status = "completed";
-      } else if (isScheduled && checklist.due_date) {
+      } else if (checklist.status === "in_progress" && isScheduled && checklist.due_date) {
         // Only scheduled checklists get traffic light treatment
         const dueDate = new Date(checklist.due_date);
         const diffTime = dueDate.getTime() - now.getTime();
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-        if (diffDays < 0) {
+        if (diffTime < 0) {
           compliance_status = "overdue";
-          days_overdue = Math.abs(diffDays);
+          days_overdue = Math.ceil(-diffTime / (1000 * 60 * 60 * 24));
         } else if (diffDays <= 3) {
           compliance_status = "due_soon";
         } else {
@@ -83,9 +112,11 @@ export async function GET(request: NextRequest) {
       return {
         id: checklist.id,
         template_id: checklist.template_id,
-        machine_id: checklist.machines?.id || null,
+        machine_id: checklist.machine_id,
         template_name: checklist.checklist_templates?.name || "Unknown",
         machine_name: checklist.machines?.name || null,
+        work_centre_id: checklist.work_centre_id,
+        work_centre_name: checklist.work_centres?.name || "Unknown",
         user_name: checklist.users?.name || null,
         frequency: frequency,
         status: checklist.status,

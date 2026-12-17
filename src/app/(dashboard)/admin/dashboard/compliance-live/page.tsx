@@ -148,7 +148,7 @@ function ComplianceDashboard() {
   return <div className={styles.dashboard}>
     <header className={styles.heading}>
       <div><p className={styles.eyebrow}>Manufacturing overview</p><h1>Checklist compliance</h1>
-        <p>Scheduled obligations, including checks that were never started.</p></div>
+        <p>Scheduled obligations, including checks that were never started. Work centres reflect the recorded assignment at generation, not the machine&apos;s current location.</p></div>
       <span className={styles.readonly}>Read-only reporting</span>
     </header>
 

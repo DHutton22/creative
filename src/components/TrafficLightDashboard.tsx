@@ -2,9 +2,11 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ChecklistFrequency } from "@/types/database";
 import { CommandCenterPanel } from "./CommandCenterPanel";
 import { Activity, Users } from "lucide-react";
+import { filterRunsByScope } from "@/lib/checklist/browse";
 
 interface ChecklistStatus {
   id: string;
@@ -12,12 +14,14 @@ interface ChecklistStatus {
   template_name: string;
   machine_id: string | null;
   machine_name: string | null;
+  work_centre_id: string | null;
+  work_centre_name: string;
   frequency: ChecklistFrequency | null;
-  status: "in_progress" | "completed" | "aborted";
+  status: "in_progress" | "completed" | "aborted" | "blocked_critical";
   due_date: string | null;
   started_at: string;
   completed_at: string | null;
-  compliance_status: "on_time" | "due_soon" | "overdue" | "completed" | "in_progress";
+  compliance_status: "on_time" | "due_soon" | "overdue" | "completed" | "in_progress" | "aborted" | "blocked_critical";
   days_overdue: number;
   is_scheduled: boolean;
   user_name?: string;
@@ -65,9 +69,16 @@ const frequencyLabels: Record<ChecklistFrequency, string> = {
 };
 
 export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDashboardProps) {
+  const router = useRouter();
   const [checklists, setChecklists] = useState<ChecklistStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | "scheduled" | "no_schedule">("all");
+  const [centre, setCentre] = useState("");
+  const [machine, setMachine] = useState("");
+  const [status, setStatus] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [loadError, setLoadError] = useState(false);
   const [selectedChecklist, setSelectedChecklist] = useState<PanelChecklist | null>(null);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [recentActivity, setRecentActivity] = useState<ActivityItem[]>([]);
@@ -75,35 +86,29 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
   const fetchChecklists = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch("/api/checklist-status");
+      const response = await fetch("/api/checklist-status?activity=true");
+      if (!response.ok) throw new Error(`Request failed: ${response.status}`);
       const data = await response.json();
-      if (data.checklists) {
-        setChecklists(data.checklists);
-      }
+      if (!Array.isArray(data.checklists) || !Array.isArray(data.activity)) throw new Error("Invalid checklist status response");
+      setChecklists(data.checklists);
+      setRecentActivity(data.activity);
+      setLoadError(false);
     } catch (error) {
       console.error("Error fetching checklist status:", error);
+      setLoadError(true);
     }
     setIsLoading(false);
   }, []);
 
-  const fetchActivity = useCallback(async () => {
-    try {
-      const response = await fetch("/api/checklist-status?activity=true");
-      const data = await response.json();
-      if (data.activity) {
-        setRecentActivity(data.activity);
-      }
-    } catch (error) {
-      console.error("Error fetching activity:", error);
-    }
-  }, []);
-
   useEffect(() => {
     fetchChecklists();
-    fetchActivity();
-  }, [fetchChecklists, fetchActivity]);
+  }, [fetchChecklists]);
 
   const getStatusDisplay = (checklist: ChecklistStatus) => {
+    if (checklist.status === "completed") return { bg: "#dcfce7", border: "#22c55e", text: "#166534", light: "✅", label: "Completed" };
+    if (checklist.status === "aborted" || checklist.status === "blocked_critical") {
+      return { bg: "#fee2e2", border: "#ef4444", text: "#991b1b", light: "🔴", label: checklist.status === "aborted" ? "Aborted" : "Blocked" };
+    }
     if (!checklist.is_scheduled) {
       return { bg: "#dbeafe", border: "#3b82f6", text: "#1e40af", light: "🔵", label: "In Progress" };
     }
@@ -123,6 +128,7 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
   };
 
   const getStatusText = (checklist: ChecklistStatus) => {
+    if (checklist.status !== "in_progress") return checklist.completed_at ? `Ended ${new Date(checklist.completed_at).toLocaleDateString('en-GB')}` : "Ended";
     if (!checklist.is_scheduled) {
       return "No schedule";
     }
@@ -131,15 +137,19 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
     
     const now = new Date();
     const dueDate = new Date(checklist.due_date);
-    const diff = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+    const remaining = dueDate.getTime() - now.getTime();
+    const diff = Math.ceil(remaining / (1000 * 60 * 60 * 24));
+    if (remaining < 0) {
+      const overdue = Math.ceil(-remaining / (1000 * 60 * 60 * 24));
+      return `${overdue} day${overdue === 1 ? "" : "s"} overdue`;
+    }
     
     if (diff > 0) {
       return `Due in ${diff} day${diff !== 1 ? "s" : ""}`;
     } else if (diff === 0) {
       return "Due today";
-    } else {
-      return `${Math.abs(diff)} day${diff !== -1 ? "s" : ""} overdue`;
     }
+    return "Due today";
   };
 
   const handleCardClick = (checklist: ChecklistStatus) => {
@@ -171,7 +181,6 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
   const handlePanelAction = () => {
     // Refresh data after an action
     fetchChecklists();
-    fetchActivity();
   };
 
   const getTimeAgo = (dateString: string) => {
@@ -211,10 +220,12 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
     }
   };
 
-  // Filter checklists
-  const inProgressChecklists = checklists.filter(c => c.status === "in_progress");
+  const centres = [...new Map(checklists.map(c => [c.work_centre_id ?? "unknown", c.work_centre_name])).entries()];
+  const machines = [...new Map(checklists.filter(c => c.machine_id).map(c => [c.machine_id!, c.machine_name || "Unknown"])).entries()];
+  const scopedChecklists = filterRunsByScope(checklists, { centre, machine, status, from, to });
+  const inProgressChecklists = scopedChecklists.filter(c => c.status === "in_progress");
   
-  const filteredChecklists = inProgressChecklists.filter((c) => {
+  const filteredChecklists = scopedChecklists.filter((c) => {
     if (filter === "all") return true;
     if (filter === "scheduled") return c.is_scheduled;
     if (filter === "no_schedule") return !c.is_scheduled;
@@ -248,6 +259,9 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
         </div>
       </div>
     );
+  }
+  if (loadError) {
+    return <div role="alert">Unable to load checklist status. <button onClick={fetchChecklists}>Retry</button></div>;
   }
 
   return (
@@ -403,6 +417,15 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
         </div>
       </div>
 
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
+        <label>Work centre <select value={centre} onChange={e => setCentre(e.target.value)}><option value="">All</option>{centres.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label>Machine <select value={machine} onChange={e => setMachine(e.target.value)}><option value="">All</option>{machines.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label>Run status <select value={status} onChange={e => setStatus(e.target.value)}><option value="">All</option><option value="on_time">On time</option><option value="due_soon">Due soon</option><option value="overdue">Overdue</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="aborted">Aborted</option><option value="blocked_critical">Blocked</option></select></label>
+        <label>Started from <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label>Started to <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
+      </div>
+      <p>Run statuses are not compliance obligations. <Link href="/admin/dashboard/compliance-live">View scheduled compliance reporting</Link>.</p>
+
       {/* Filter Info */}
       {filter !== "all" && (
         <div style={{ marginBottom: "16px", padding: "14px 18px", background: "linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)", borderRadius: "12px", display: "flex", alignItems: "center", justifyContent: "space-between", animation: "fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)" }}>
@@ -430,10 +453,10 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
               </svg>
             </div>
             <h3 style={{ fontFamily: 'var(--font-display)', fontSize: "18px", fontWeight: "600", color: "#111827", margin: 0, marginBottom: "8px" }}>
-              No in-progress checklists
+              No matching checklists
             </h3>
             <p style={{ fontSize: "14px", color: "#6b7280", margin: "0 0 24px 0" }}>
-              Start a new checklist to see it here
+              Adjust the filters or start a new checklist.
             </p>
             <Link
               href="/work-centres"
@@ -450,7 +473,10 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
             return (
               <div
                 key={checklist.id}
-                onClick={() => handleCardClick(checklist)}
+                onClick={() => {
+                  if (checklist.status === "in_progress") handleCardClick(checklist);
+                  else router.push(`/checklists/${checklist.id}`);
+                }}
                 style={{
                   display: "block",
                   background: "white",
@@ -486,6 +512,7 @@ export function TrafficLightDashboard({ dueSoonThreshold = 3 }: TrafficLightDash
                         </svg>
                         {checklist.machine_name || "No machine"}
                       </span>
+                      <span>• {checklist.work_centre_name}</span>
                       {checklist.user_name && (
                         <>
                           <span style={{ color: "#d1d5db" }}>•</span>
