@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useLayoutEffect, useRef, use } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/contexts/toast-context";
@@ -12,6 +12,7 @@ import { DraftAutosave } from "@/lib/checklist/draft-autosave";
 import { installSaveNavigationGuard } from "@/lib/checklist/save-navigation";
 import { PhotoSession } from "@/lib/checklist/photo-session";
 import { revealChecklistTarget } from "@/lib/checklist/section-navigation";
+import { SectionAutoAdvance, sectionReady } from "@/lib/checklist/section-auto-advance";
 
 interface ChecklistRun {
   id: string;
@@ -131,6 +132,7 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
   const [sectionDestination, setSectionDestination] = useState<{ index: number; itemId?: string } | null>(null);
   const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
   const firstQuestionRef = useRef<HTMLDivElement>(null);
+  const sectionAutoAdvance = useRef(new SectionAutoAdvance());
   const [commentingItemId, setCommentingItemId] = useState<string | null>(null);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const photoSession = useRef(new PhotoSession());
@@ -170,10 +172,30 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
     return () => cancelAnimationFrame(frame);
   }, [sectionDestination, currentSectionIndex]);
 
-  const goToSection = (index: number, itemId?: string) => {
+  const goToSection = useCallback((index: number, itemId?: string) => {
+    sectionAutoAdvance.current.cancel();
     setCurrentSectionIndex(index);
     setSectionDestination({ index, itemId });
-  };
+  }, []);
+
+  useEffect(() => {
+    const sections = template?.json_definition?.sections ?? [];
+    const section = sections[currentSectionIndex];
+    if (isLoading || !section || isCompleted) return;
+    const controller = sectionAutoAdvance.current;
+    controller.update({
+      id: section.id,
+      ready: sectionReady(section.items, answers, failureCommentsEnabled),
+      blocked: isSaving || hasSaveErrors || !!uploadingItemId || !!commentingItemId ||
+        !!concernItemId || isCompleting,
+      isLast: currentSectionIndex >= sections.length - 1,
+    }, () => !completionLock.current && pendingInputsRef.current.size === 0 &&
+      invalidInputsRef.current.size === 0 && !!saves.current && !saves.current.isBlocked() &&
+      sectionReady(section.items, answersRef.current, failureCommentsEnabled),
+    () => goToSection(currentSectionIndex + 1));
+    return () => controller.cancel();
+  }, [template, answers, currentSectionIndex, isLoading, isCompleted, isSaving, hasSaveErrors,
+    uploadingItemId, commentingItemId, concernItemId, isCompleting, goToSection]);
 
   useEffect(() => {
     const session = photoSession.current;
@@ -214,6 +236,8 @@ export default function ChecklistRunPage({ params }: { params: Promise<{ id: str
         return;
       }
 
+      sectionAutoAdvance.current.cancel();
+      sectionAutoAdvance.current = new SectionAutoAdvance();
       setRun(runData);
       setTemplate(templateData);
       setMachine(machineData);
