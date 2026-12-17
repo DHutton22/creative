@@ -5,8 +5,8 @@ export async function GET() {
   const { data: { user }, error: authError } = await db.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   const [machines, templates] = await Promise.all([
-    db.from('machines').select('id, name, manufacturer, model').order('name'),
-    db.from('checklist_templates').select('id, name, type, machine_id, frequency').eq('status','active').order('name'),
+    db.from('machines').select('id, name, manufacturer, model, work_centre_id').order('name'),
+    db.from('checklist_templates').select('id, name, type, machine_id, work_centre_id, frequency').eq('status','active').order('name'),
   ]);
   if (machines.error || templates.error) return NextResponse.json({ error: 'Unable to load checklists' }, { status: 500 });
   return NextResponse.json({ machines: machines.data || [], templates: templates.data || [] });

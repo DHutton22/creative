@@ -18,9 +18,9 @@ function route({ authenticated = true, role = 'admin', enabled = true } = {}) {
     compliance_obligations: [{
       id: 'obligation', machine_id: 'machine', template_id: 'template', schedule_version_id: 'schedule',
       occurrence_key: 'one', nominal_date: '2026-12-09', due_at: '2026-12-09T09:00:00Z',
-      status: 'outstanding', completed_at: null, completed_run_id: null,
+      status: 'outstanding', completed_at: null, completed_run_id: null, work_centre_id: 'centre',
     }],
-    machines: [{ id: 'machine', name: 'Press 1', work_centre_id: 'centre' }],
+    machines: [{ id: 'machine', name: 'Press 1', work_centre_id: 'other-centre' }],
     checklist_templates: [{ id: 'template', name: 'Safety' }],
     compliance_schedule_versions: [{ id: 'schedule', frequency: 'daily' }],
     work_centres: [{ id: 'centre', name: 'Press' }],
@@ -59,7 +59,7 @@ function route({ authenticated = true, role = 'admin', enabled = true } = {}) {
       throw new Error(`Unexpected import: ${name}`);
     },
   });
-  return { get: exported.GET, calls, bounds, privilegedClients: () => privilegedClients };
+  return { get: exported.GET, calls, bounds, data, privilegedClients: () => privilegedClients };
 }
 
 const request = (query = 'from=2026-12-09&to=2026-12-09') =>
@@ -94,4 +94,13 @@ test('authorized report enriches scheduled obligations without manufacturing cou
   assert.equal(body.rows[0].started, false);
   assert.ok(handler.calls.includes('compliance_obligations'));
   assert.deepEqual(handler.bounds, ['gte:nominal_date:2026-12-09', 'lte:nominal_date:2026-12-09']);
+});
+
+test('historical obligations without a recorded snapshot remain unknown', async () => {
+  const handler = route();
+  (handler.data.compliance_obligations[0] as { work_centre_id: string | null }).work_centre_id = null;
+  const response = await handler.get(request());
+  const body = await response.json();
+  assert.equal(body.rows[0].work_centre_id, null);
+  assert.equal(body.rows[0].work_centre_name, 'Unknown');
 });
