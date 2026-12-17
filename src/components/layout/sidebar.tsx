@@ -10,6 +10,7 @@ import { BRAND } from "@/lib/branding";
 
 const navItems = [
   { href: "/work-centres", label: "Work Centres", icon: "grid" },
+  { href: "/maintenance", label: "Maintenance Tasks", icon: "wrench" },
   { href: "/checklists", label: "My Checklists", icon: "history" },
 ];
 

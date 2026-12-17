@@ -4,11 +4,12 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
+import { matchesCompletionDate, matchesSearch } from "@/lib/checklist/browse";
 import { ClipboardCheck, Clock, CheckCircle2, Search, Filter, ChevronRight, Calendar, User, Wrench } from "lucide-react";
 
 interface ChecklistRun {
   id: string;
-  status: "in_progress" | "completed" | "abandoned";
+  status: string;
   started_at: string;
   completed_at: string | null;
   checklist_templates: { name: string } | null;
@@ -22,13 +23,18 @@ const statusConfig: Record<string, { bg: string; color: string; label: string; i
   in_progress: { bg: '#dbeafe', color: '#1e40af', label: 'In Progress', icon: Clock },
   completed: { bg: '#dcfce7', color: '#166534', label: 'Completed', icon: CheckCircle2 },
   abandoned: { bg: '#f3f4f6', color: '#6b7280', label: 'Abandoned', icon: ClipboardCheck },
+  aborted: { bg: '#f3f4f6', color: '#6b7280', label: 'Aborted', icon: ClipboardCheck },
+  blocked_critical: { bg: '#fee2e2', color: '#991b1b', label: 'Blocked', icon: ClipboardCheck },
 };
 
 export default function ChecklistHistoryPage() {
   const [runs, setRuns] = useState<ChecklistRun[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "in_progress" | "completed">("all");
+  const [completedFrom, setCompletedFrom] = useState("");
+  const [completedTo, setCompletedTo] = useState("");
 
   // Fetch via a server route instead of the browser Supabase client. The
   // browser client depended on the auth session being ready (up to an 8s
@@ -37,6 +43,7 @@ export default function ChecklistHistoryPage() {
   // session cookie and is reliably fast.
   const fetchData = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 12000);
@@ -49,6 +56,7 @@ export default function ChecklistHistoryPage() {
       if (!res.ok) {
         console.error("[Checklists] Error fetching runs:", res.status);
         setRuns([]);
+        setLoadError(true);
         return;
       }
 
@@ -57,6 +65,7 @@ export default function ChecklistHistoryPage() {
     } catch (err) {
       console.error("[Checklists] Error fetching runs:", err);
       setRuns([]);
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
@@ -68,13 +77,10 @@ export default function ChecklistHistoryPage() {
 
   // Filter runs
   const filteredRuns = runs.filter((r) => {
-    const matchesSearch = 
-      r.checklist_templates?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.machines?.name?.toLowerCase().includes(searchQuery.toLowerCase());
-    
     const matchesStatus = statusFilter === "all" || r.status === statusFilter;
     
-    return matchesSearch && matchesStatus;
+    return matchesSearch(searchQuery, r.checklist_templates?.name, r.machines?.name) &&
+      matchesStatus && matchesCompletionDate(r.completed_at, completedFrom, completedTo);
   });
 
   // Group by date
@@ -103,8 +109,7 @@ export default function ChecklistHistoryPage() {
   // Stats
   const completedToday = runs.filter((r) => {
     const today = new Date();
-    const runDate = new Date(r.started_at);
-    return r.status === "completed" && runDate.toDateString() === today.toDateString();
+    return r.status === "completed" && r.completed_at !== null && new Date(r.completed_at).toDateString() === today.toDateString();
   }).length;
 
   const inProgressCount = runs.filter((r) => r.status === "in_progress").length;
@@ -138,7 +143,7 @@ export default function ChecklistHistoryPage() {
           My Checklists
         </h1>
         <p style={{ color: '#6b7280', marginTop: '6px', fontSize: '15px' }}>
-          Your checklist history and in-progress items
+          Your latest 50 checklist runs, including in-progress items. Filters and counts apply only to these runs.
         </p>
       </div>
 
@@ -147,7 +152,7 @@ export default function ChecklistHistoryPage() {
         {[
           { icon: Clock, label: 'In Progress', value: inProgressCount, color: '#d97706', bg: '#fef3c7' },
           { icon: CheckCircle2, label: 'Today', value: completedToday, color: '#16a34a', bg: '#dcfce7' },
-          { icon: ClipboardCheck, label: 'Total Done', value: totalCompleted, color: BRAND_BLUE, bg: '#dbeafe' },
+          { icon: ClipboardCheck, label: 'Completed in list', value: totalCompleted, color: BRAND_BLUE, bg: '#dbeafe' },
         ].map((stat, index) => (
           <div 
             key={stat.label}
@@ -265,6 +270,11 @@ export default function ChecklistHistoryPage() {
         </div>
       </div>
 
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
+        <label>Completed from <input type="date" value={completedFrom} onChange={(event) => setCompletedFrom(event.target.value)} /></label>
+        <label>Completed to <input type="date" value={completedTo} onChange={(event) => setCompletedTo(event.target.value)} /></label>
+      </div>
+
       {/* Content */}
       {isLoading ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -310,14 +320,16 @@ export default function ChecklistHistoryPage() {
             </div>
           ))}
         </div>
+      ) : loadError ? (
+        <p role="alert">Unable to load your checklists. Please reload this page.</p>
       ) : filteredRuns.length === 0 ? (
         <EmptyState
           icon={<ClipboardCheck style={{ width: '48px', height: '48px' }} />}
-          title={searchQuery || statusFilter !== "all" ? "No matching checklists" : "No checklists yet"}
-          description={searchQuery || statusFilter !== "all"
+          title={searchQuery || completedFrom || completedTo || statusFilter !== "all" ? "No matching checklists" : "No checklists yet"}
+          description={searchQuery || completedFrom || completedTo || statusFilter !== "all"
             ? "Try adjusting your filters" 
             : "Start your first checklist from the Work Centres page"}
-          action={!searchQuery && statusFilter === "all" ? {
+          action={!searchQuery && !completedFrom && !completedTo && statusFilter === "all" ? {
             label: "Go to Work Centres",
             href: "/work-centres"
           } : undefined}
@@ -355,7 +367,7 @@ export default function ChecklistHistoryPage() {
               {/* Runs for this date */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {groupRuns.map((run, index) => {
-                  const config = statusConfig[run.status];
+                  const config = statusConfig[run.status] ?? { ...statusConfig.abandoned, label: run.status.replace(/_/g, " ") };
                   const StatusIcon = config.icon;
                   
                   return (
