@@ -1,6 +1,6 @@
 # Work-centre staging validation plan
 
-Status: **preparation only**. No migration, application deployment or compliance-reporting enablement is authorized by this document. The catalog assumptions were prepared against PR #19 commit `8d28c1c1ed5a19eb1ebe174e593f5c20412c962a`; re-review them against the exact PR head and target catalog before use.
+Status: **preparation only**. No migration, application deployment or compliance-reporting enablement is authorized by this document. Reconfirm the exact PR head and target catalog before use.
 
 ## What exists
 
@@ -9,6 +9,12 @@ Status: **preparation only**. No migration, application deployment or compliance
 - `.github/workflows/compliance-release-validation.yml` constructs a temporary Supabase Local environment in CI; `.github/workflows/work-centre-validation.yml` runs the disposable PostgreSQL suite. Neither proves a persistent hosted staging project exists. The compliance workflow's PR trigger targets specific non-main branches, so confirm the correct run or manually dispatch it; do not assume it runs on this PR.
 - This checkout contains tracked `supabase/.temp` link metadata, but no `supabase/config.toml` or proof that the linked project is isolated. GitHub lists a Preview environment, which is not evidence that its Supabase credentials point to staging. No Supabase Local containers are running in the current environment; the Supabase CLI and local `psql` are unavailable. A hosted staging database may exist, but its identity and isolation are **not verified**. Do not use the tracked link metadata to select a target.
 - The production-shape fixture explicitly omits live policies, grants, defaults and function/trigger bodies. Production findings supplied for this work confirm existing run and machine centre columns, the nullable run FK with `ON DELETE SET NULL`, user/work-centre membership, no template owner column, and omission of the centre from the compliance start insert. They do not establish the full live catalog.
+
+## Minimum staging provision
+
+No separate staging Supabase project is evidenced by this checkout. GitHub's Preview and Production environment names are not proof of a staging database, and access to repository secret metadata is unavailable here. The tracked Supabase CLI link metadata is not evidence of isolation and must not be used to select a target.
+
+If staging is not already provisioned, the project owner must provide one separate Supabase project with its own project reference and database, staging-only credentials and auth configuration, synthetic-only data, restricted network access, and no production credentials, data replication, linked production project, or production integrations. Match the production PostgreSQL major version and reviewed extensions/schema/policies/functions. Keep cron/scheduler access and compliance reporting disabled. Store its connection settings only in an approved secret store and independently verify the project reference in the Supabase Dashboard before any connection. A local `supabase/config.toml` is optional CLI configuration, not proof that a hosted target is isolated.
 
 ## Read-only catalog preparation
 
