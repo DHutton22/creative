@@ -75,9 +75,10 @@ jobs:
 
       - name: Prepare isolated database
         run: |
-          mkdir -p /tmp/compliance-release/supabase
+          test_dir="$RUNNER_TEMP/compliance-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -p "$test_dir/supabase"
           printf '%s\n' \
-            'project_id = "creative-compliance-release"' \
+            "project_id = \"creative-compliance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}\"" \
             '[api]' \
             'enabled = true' \
             'port = 54321' \
@@ -89,11 +90,12 @@ jobs:
             '[auth]' \
             'enabled = true' \
             'site_url = "http://localhost:3000"' \
-            > /tmp/compliance-release/supabase/config.toml
+            > "$test_dir/supabase/config.toml"
 
       - name: Start Supabase Local
-        working-directory: /tmp/compliance-release
-        run: supabase start --exclude edge-runtime
+        run: |
+          cd "$RUNNER_TEMP/compliance-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          supabase start --exclude edge-runtime
 
       - name: Verify database connection
         env:
@@ -108,6 +110,17 @@ jobs:
           PGPASSWORD: postgres
         run: |
           bash supabase/tests/run-functional-test.sh
+
+      - name: Test Auth, PostgREST and work-centre ownership
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGPORT: 54322
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: |
+          export WC_SUPABASE_WORKDIR="$RUNNER_TEMP/compliance-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          node supabase/tests/work-centre-http-test.mjs
 
       - name: Test profile role protection
         env:
@@ -126,7 +139,10 @@ jobs:
       - name: Stop Supabase Local
         if: always()
         run: |
-          if [ -d /tmp/compliance-release ]; then
-            cd /tmp/compliance-release
-            supabase stop || true
+          set -euo pipefail
+          test_dir="$RUNNER_TEMP/compliance-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'rm -rf -- "$test_dir"' EXIT
+          if [ -d "$test_dir" ]; then
+            cd "$test_dir"
+            supabase stop
           fi

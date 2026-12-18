@@ -20,6 +20,7 @@ export async function GET() {
         *,
         checklist_templates (name),
         machines (name),
+        work_centres (name),
         users!checklist_runs_user_id_fkey (name)
       `
       )

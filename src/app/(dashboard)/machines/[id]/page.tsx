@@ -109,11 +109,12 @@ export default function MachineDetailPage({ params }: { params: Promise<{ id: st
     // Fetch available checklist templates (machine-specific OR generic)
     const { data: templatesData } = await supabase
       .from("checklist_templates")
-      .select("id, name, type, status, machine_id")
+      .select("id, name, type, status, machine_id, work_centre_id")
       .eq("status", "active")
       .or(`machine_id.eq.${resolvedParams.id},machine_id.is.null`);
 
-    setAvailableTemplates(templatesData || []);
+    setAvailableTemplates((templatesData || []).filter(template =>
+      !template.work_centre_id || template.work_centre_id === machineData.work_centre_id));
 
     // Fetch maintenance tasks for this machine
     const { data: tasksData } = await supabase

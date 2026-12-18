@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/auth-context";
 import type { WorkCentre } from "@/types/database";
 
@@ -50,25 +50,23 @@ export default function AdminWorkCentresPage() {
 
   const isAdmin = hasRole(["admin", "supervisor"]);
 
-  useEffect(() => {
-    fetchWorkCentres();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const fetchWorkCentres = useCallback(() => {
+    return fetch("/api/admin/work-centres", { credentials: "include" })
+      .then(async (res) => {
+        if (res.ok) {
+          const { workCentres: data } = await res.json();
+          setWorkCentres(data || []);
+        }
+      })
+      .catch((err) => {
+        console.error("[AdminWorkCentres] load error:", err);
+      })
+      .finally(() => setIsLoading(false));
   }, []);
 
-  const fetchWorkCentres = async () => {
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/admin/work-centres", { credentials: "include" });
-      if (res.ok) {
-        const { workCentres: data } = await res.json();
-        setWorkCentres(data || []);
-      }
-    } catch (err) {
-      console.error("[AdminWorkCentres] load error:", err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    fetchWorkCentres();
+  }, [fetchWorkCentres]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,6 +94,7 @@ export default function AdminWorkCentresPage() {
       setSuccess(editingId ? "Work centre updated" : "Work centre created");
       setShowModal(false);
       setEditingId(null);
+      setIsLoading(true);
       fetchWorkCentres();
     } catch {
       setError("Something went wrong. Please try again.");
@@ -105,7 +104,9 @@ export default function AdminWorkCentresPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this work centre? Machines will be unassigned.")) return;
+    if (!confirm(
+      "Delete this work centre? Deletion is blocked while checklist templates or retained checklist/compliance history refer to it. Keep referenced centres so historical ownership remains intact."
+    )) return;
 
     try {
       const res = await fetch(`/api/admin/work-centres?id=${encodeURIComponent(id)}`, {
@@ -118,6 +119,7 @@ export default function AdminWorkCentresPage() {
         return;
       }
       setSuccess("Work centre deleted");
+      setIsLoading(true);
       fetchWorkCentres();
     } catch {
       setError("Something went wrong. Please try again.");

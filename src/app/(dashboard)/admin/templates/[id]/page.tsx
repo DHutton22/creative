@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from "uuid";
 interface MachineOption {
   id: string;
   name: string;
+  work_centre_id: string | null;
 }
 
 // Reference Image Upload Component
@@ -196,13 +197,15 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
   const resolvedParams = use(params);
   const router = useRouter();
   const [machines, setMachines] = useState<MachineOption[]>([]);
+  const [workCentres, setWorkCentres] = useState<{ id: string; name: string }[]>([]);
   const [template, setTemplate] = useState<ChecklistTemplate | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
 
-  const [form, setForm] = useState({ name: "", type: "pre_run", machine_id: "", status: "draft", frequency: "once" });
+  const [form, setForm] = useState({ name: "", type: "pre_run", machine_id: "", work_centre_id: "", status: "draft", frequency: "once" });
   const [sections, setSections] = useState<ChecklistSection[]>([]);
 
   const supabase = createClient();
@@ -223,15 +226,22 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
       return;
     }
 
-    const { data: machinesData } = await supabase.from("machines").select("id, name").order("name");
+    const [{ data: machinesData, error: machineError }, { data: centres, error: centreError }] = await Promise.all([
+      supabase.from("machines").select("id, name, work_centre_id").order("name"),
+      supabase.from("work_centres").select("id, name").order("name"),
+    ]);
+    setLookupFailed(Boolean(machineError || centreError));
+    if (machineError || centreError) setError("Unable to load machines or work centres. Reload before saving.");
 
     setTemplate(typedTemplateData);
     setMachines((machinesData as MachineOption[]) || []);
+    setWorkCentres(centres || []);
 
     setForm({
       name: typedTemplateData.name,
       type: typedTemplateData.type,
       machine_id: typedTemplateData.machine_id || "",
+      work_centre_id: typedTemplateData.work_centre_id || "",
       status: typedTemplateData.status,
       frequency: typedTemplateData.frequency || "once",
     });
@@ -287,6 +297,10 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
     setIsSaving(true);
 
     if (!form.name) { setError("Template name is required"); setIsSaving(false); return; }
+    if (lookupFailed) { setError("Reload machines and work centres before saving."); setIsSaving(false); return; }
+    if (form.work_centre_id && form.machine_id && machines.find(m => m.id === form.machine_id)?.work_centre_id !== form.work_centre_id) {
+      setError("The assigned machine must belong to the owning work centre."); setIsSaving(false); return;
+    }
 
     const jsonDefinition: ChecklistDefinition = { sections };
 
@@ -294,6 +308,7 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
       name: form.name,
       type: form.type as ChecklistTemplate["type"],
       machine_id: form.machine_id || null,
+      work_centre_id: form.work_centre_id || null,
       status: form.status as ChecklistTemplate["status"],
       frequency: form.frequency as ChecklistFrequency,
       json_definition: jsonDefinition,
@@ -350,6 +365,13 @@ export default function EditTemplatePage({ params }: { params: Promise<{ id: str
                 <label style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>Checklist Type</label>
                 <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={{ width: '100%', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '14px', background: 'white' }}>
                   {typeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="template-centre" style={{ display: 'block', fontSize: '14px', fontWeight: '500', color: '#374151', marginBottom: '6px' }}>Owning work centre</label>
+                <select id="template-centre" value={form.work_centre_id} onChange={(e) => setForm({ ...form, work_centre_id: e.target.value })} style={{ width: '100%', padding: '10px 12px', border: '1px solid #e2e8f0', borderRadius: '8px', background: 'white' }}>
+                  <option value="">Unknown / not assigned</option>
+                  {workCentres.map(centre => <option key={centre.id} value={centre.id}>{centre.name}</option>)}
                 </select>
               </div>
               <div>

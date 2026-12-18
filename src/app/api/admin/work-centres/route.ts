@@ -106,7 +106,28 @@ export async function DELETE(request: Request) {
     if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
 
     const { error } = await supabase.from("work_centres").delete().eq("id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error?.code === "23503") {
+      const conflict = error.message.match(/foreign key constraint "([^"]+)" on table "([^"]+)"/);
+      const constraint = conflict?.[1];
+      const table = conflict?.[2];
+      let message = "This work centre is referenced by other records and cannot be deleted.";
+      if (constraint === "checklist_templates_work_centre_fkey" && table === "checklist_templates") {
+        message = "This work centre is assigned to a checklist template and cannot be deleted.";
+      } else if (
+        (constraint === "checklist_runs_work_centre_snapshot_fkey" && table === "checklist_runs") ||
+        (constraint === "compliance_obligations_work_centre_fkey" && table === "compliance_obligations")
+      ) {
+        message = "This work centre is referenced by retained checklist or compliance history and cannot be deleted.";
+      }
+      return NextResponse.json(
+        { error: message },
+        { status: 409 }
+      );
+    }
+    if (error) {
+      console.error("[/api/admin/work-centres] DELETE error:", error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[/api/admin/work-centres] DELETE exception:", err);

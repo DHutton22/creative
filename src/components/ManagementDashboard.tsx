@@ -2,6 +2,7 @@
 
 import { TrafficLightDashboard } from "@/components/TrafficLightDashboard";
 import Link from "next/link";
+import ComplianceLivePage from "@/app/(dashboard)/admin/dashboard/compliance-live/page";
 
 const BRAND_BLUE = "#0057A8";
 
@@ -40,7 +41,7 @@ export function ManagementDashboard() {
               fontFamily: 'var(--font-body, "Plus Jakarta Sans", sans-serif)',
             }}
           >
-            Track all in-progress checklists at a glance
+            Review scheduled compliance and checklist runs
           </p>
         </div>
         <div style={{ display: "flex", gap: "12px" }}>
@@ -181,8 +182,8 @@ export function ManagementDashboard() {
                   <strong style={{ color: "#166534" }}>Scheduled Inspections</strong>
                 </div>
                 <p style={{ margin: 0, fontSize: "13px", color: "#6b7280" }}>
-                  Regular inspections (daily, weekly, etc). Traffic light shows compliance:
-                  🟢 on time, 🟡 due soon, 🔴 overdue.
+                  The traffic light estimates the status of started runs. The compliance
+                  report also includes scheduled checks that have not been started.
                 </p>
               </div>
               <div style={{
@@ -195,8 +196,8 @@ export function ManagementDashboard() {
                   <strong style={{ color: "#374151" }}>Tip</strong>
                 </div>
                 <p style={{ margin: 0, fontSize: "13px", color: "#6b7280" }}>
-                  Click the stat cards above to filter. Set a template&apos;s frequency
-                  to &quot;daily&quot;, &quot;weekly&quot;, etc. to enable scheduling.
+                  Configure compliance schedules separately; a template frequency alone
+                  does not create a compliance obligation.
                 </p>
               </div>
             </div>
@@ -204,6 +205,7 @@ export function ManagementDashboard() {
         </div>
       </div>
 
+      <ComplianceLivePage />
       <TrafficLightDashboard dueSoonThreshold={3} />
     </div>
   );
