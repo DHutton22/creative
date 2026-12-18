@@ -111,6 +111,17 @@ jobs:
         run: |
           bash supabase/tests/run-functional-test.sh
 
+      - name: Test Auth, PostgREST and work-centre ownership
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGPORT: 54322
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: |
+          export WC_SUPABASE_WORKDIR="$RUNNER_TEMP/compliance-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          node supabase/tests/work-centre-http-test.mjs
+
       - name: Test profile role protection
         env:
           PGPASSWORD: postgres
