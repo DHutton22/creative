@@ -62,6 +62,22 @@ RESET ROLE;
 
 DO $$
 BEGIN
+  IF NOT has_table_privilege('anon', 'public.user_work_centres', 'SELECT')
+     OR NOT has_table_privilege('authenticated', 'public.user_work_centres', 'SELECT') THEN
+    RAISE EXCEPTION 'Migration unexpectedly removed membership SELECT';
+  END IF;
+  IF has_table_privilege('anon', 'public.user_work_centres', 'TRUNCATE')
+     OR has_table_privilege('authenticated', 'public.user_work_centres', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'Client TRUNCATE remains effective after migration';
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.user_work_centres', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'Migration unexpectedly changed service_role TRUNCATE privilege';
+  END IF;
+END;
+$$;
+
+DO $$
+BEGIN
   IF (SELECT count(*) FROM public.user_work_centres) <> 2
      OR NOT EXISTS (SELECT 1 FROM public.user_work_centres WHERE user_id = 1 AND centre_id = 1)
      OR NOT EXISTS (SELECT 1 FROM public.user_work_centres WHERE user_id = 2 AND centre_id = 2) THEN
@@ -72,6 +88,8 @@ $$;
 
 \ir ../work_centre_membership_privileges_rollback.sql
 
+-- Restore only the direct TRUNCATE grants present in this synthetic baseline.
+GRANT TRUNCATE ON public.user_work_centres TO anon, authenticated;
 SET ROLE anon;
 INSERT INTO public.user_work_centres VALUES (3, 1);
 DELETE FROM public.user_work_centres WHERE user_id = 3;

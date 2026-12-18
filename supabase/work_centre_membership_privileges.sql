@@ -54,8 +54,20 @@ BEGIN
       RAISE EXCEPTION 'Unexpected direct write grants for %; review ACLs', client.rolname;
     END IF;
 
-    IF pg_catalog.has_table_privilege(client.oid, target, 'TRUNCATE') THEN
-      RAISE EXCEPTION 'Unexpected TRUNCATE privilege for %; review ACLs', client.rolname;
+    -- Direct client TRUNCATE is safe to revoke below. A grant option may
+    -- have downstream grants, so fail rather than cascade through other roles.
+    IF EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_class c
+      CROSS JOIN LATERAL pg_catalog.aclexplode(
+        coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))
+      ) acl
+      WHERE c.oid = target
+        AND acl.grantee = client.oid
+        AND acl.privilege_type = 'TRUNCATE'
+        AND acl.is_grantable
+    ) THEN
+      RAISE EXCEPTION 'Client % has grantable TRUNCATE; review downstream grants', client.rolname;
     END IF;
   END LOOP;
 
@@ -72,7 +84,8 @@ BEGIN
 END;
 $$;
 
-REVOKE INSERT, UPDATE, DELETE ON public.user_work_centres FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE
+  ON public.user_work_centres FROM anon, authenticated;
 
 DO $$
 DECLARE

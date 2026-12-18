@@ -35,9 +35,11 @@ is controlled separately by their existing grants and policies.
 
 The migration expects an unpartitioned table without inheritance children, RLS
 disabled, direct non-grantable table-level INSERT, UPDATE and DELETE grants to
-both client roles, no direct column write grants and no client TRUNCATE privilege.
-It aborts and rolls back if another reachable role or PUBLIC still grants a client
-write access. It checks service-role schema usage and table privileges, not
+both client roles, and no direct column write grants. Direct non-grantable
+TRUNCATE grants are revoked from those client roles in the same transaction.
+Grantable direct TRUNCATE privileges, unexpected public/shared/inherited
+privileges, or column-write grants cause the transaction to abort rather than
+cascade a revoke. It checks service-role schema usage and table privileges, not
 whether live triggers or external workflows will succeed. It does not change
 default ACLs or protect against future grants.
 
@@ -52,8 +54,11 @@ reproduce production's policies, triggers, role protection or external clients.
 ## Rollback
 
 The rollback restores the documented direct INSERT, UPDATE and DELETE grants to
-both client roles. **It reopens anonymous and ordinary-user membership writes**;
-use only under explicit security/incident approval. It does not reconstruct
-grantors, grant options or unrecorded ACLs. Compare the captured ACLs and use an
-independently approved restoration plan for any other differences. Prefer fixing
-the affected trusted administrative workflow without restoring client writes.
+both client roles. Restore direct TRUNCATE only for roles shown to have had that
+direct grant in the securely captured pre-migration ACL; never grant it to
+compensate for access through PUBLIC or a shared role. **It reopens anonymous
+and ordinary-user membership writes**; use only under explicit security/incident
+approval. It does not reconstruct grantors, grant options or unrecorded ACLs.
+Compare the captured ACLs and use an independently approved restoration plan for
+any other differences. Prefer fixing the affected trusted administrative
+workflow without restoring client writes.
