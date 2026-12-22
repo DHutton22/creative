@@ -1,0 +1,18 @@
+.page { max-width: 1200px; margin: auto; display: grid; gap: 18px; color: #1e293b; }
+.header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+.header h1 { font-size: 28px; margin: 0; }
+.header p { color: #64748b; margin: 6px 0; }
+.primary { display: inline-flex; min-height: 48px; align-items: center; padding: 10px 16px; border-radius: 10px; background: #0057a8; color: white; font-weight: 700; text-decoration: none; }
+.card { background: white; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; min-width: 0; }
+.card h2 { font-size: 20px; margin: 0 0 12px; }
+.card p { margin: 8px 0 12px; }
+.card a { color: #0057a8; font-weight: 600; overflow-wrap: anywhere; }
+.filter { font-weight: 600; max-width: 360px; }
+.page input, .page select { display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 10px; border: 1px solid #94a3b8; border-radius: 8px; background: white; font-size: 16px; }
+.days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.day { background: #f8fafc; border-radius: 10px; padding: 12px; min-width: 0; }
+.day h3 { margin: 0 0 10px; font-size: 15px; }
+.item, .list li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #e2e8f0; font-size: 14px; overflow-wrap: anywhere; }
+.list { list-style: none; padding: 0; margin: 0; }
+.note, .muted { color: #64748b; font-size: 14px; }
+.error { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; color: #991b1b; padding: 12px; }

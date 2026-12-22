@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { compatibleMachines, isMaintenanceCentre } from "../src/lib/checklist/start.ts";
+import { matchesSearch } from "../src/lib/checklist/browse.ts";
 
 const source = readFileSync(new URL("../src/components/checklist-start.tsx", import.meta.url), "utf8");
 const result = ts.transpileModule(source, {
@@ -59,6 +60,7 @@ function harness(props) {
       if (name === "next/link") return { default: "a" };
       if (name === "@/contexts/auth-context") return { useAuth: () => ({ user: { name: "Operator" } }) };
       if (name === "@/lib/checklist/start") return { compatibleMachines };
+      if (name === "@/lib/checklist/browse") return { matchesSearch };
       throw new Error(`Unexpected import: ${name}`);
     },
   });
@@ -138,4 +140,13 @@ test("other work centres retain machine-first selection and filtering", async ()
   assert.ok(findButton(tree, "General check"));
   assert.equal(findButton(tree, "Drill check"), null);
   assert.equal(isMaintenanceCentre("Production"), false);
+});
+
+test("direct checklist links select only the compatible requested template", async () => {
+  const view = harness({ preselectedMachineId: "m1", preselectedTemplateId: "generic" });
+  const tree = await view.load();
+  assert.ok(findButton(tree, "General check"));
+  assert.equal(findButton(tree, "Drill check"), null);
+  const incompatible = harness({ preselectedMachineId: "m1", preselectedTemplateId: "specific" });
+  assert.equal(findButton(await incompatible.load(), "Drill check"), null);
 });

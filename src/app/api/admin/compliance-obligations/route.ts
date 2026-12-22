@@ -2,10 +2,18 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isValidRange } from '@/lib/checklist-compliance/advanced-dashboard';
+import { projectDailyDates, projectInitialWeeklyDate } from '@/lib/checklist-compliance/maintenance-dashboard';
 
 export const dynamic = 'force-dynamic';
 const PAGE_SIZE = 500;
 const MAX_ROWS = 50000;
+type ScheduleAssignment = {
+  id: string; machine_id: string; effective_from: string; effective_until: string | null;
+  compliance_schedule_versions: {
+    template_id: string; frequency: string; schedule_mode: string; anchor_date: string;
+    effective_from: string; effective_until: string | null; operating_weekdays: number[];
+  };
+};
 
 export async function GET(request: Request) {
   if (process.env.COMPLIANCE_REPORTING_ENABLED !== 'true') {
@@ -20,10 +28,14 @@ export async function GET(request: Request) {
   }
 
   const params = new URL(request.url).searchParams;
+  const maintenance = params.get('maintenance') === 'true';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   if (!isValidRange(from, to)) {
     return NextResponse.json({ error: 'Choose a valid date range of at most 366 days.' }, { status: 400 });
+  }
+  if (maintenance && Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 6 * 86400000) {
+    return NextResponse.json({ error: 'Choose a range of at most seven days.' }, { status: 400 });
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -31,21 +43,60 @@ export async function GET(request: Request) {
   const admin = createAdminClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
   try {
+    const visibleMachines = new Map<string, { name: string; work_centre_id: string | null }>();
+    const visibleTemplates = new Map<string, { name: string; work_centre_id: string | null }>();
+    const visibleCentres = new Map<string, string>();
+    if (maintenance) {
+      for (const table of ['machines', 'checklist_templates'] as const) {
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+          let query = session.from(table).select('id,name,work_centre_id').order('id').range(offset, offset + PAGE_SIZE - 1);
+          if (table === 'checklist_templates') query = query.eq('type', 'maintenance');
+          const { data, error } = await query;
+          if (error) throw error;
+          for (const row of data) {
+            (table === 'machines' ? visibleMachines : visibleTemplates).set(row.id, row);
+          }
+          for (let offset = 0; ; offset += PAGE_SIZE) {
+            const { data, error } = await session.from('work_centres').select('id,name').order('id').range(offset, offset + PAGE_SIZE - 1);
+            if (error) throw error;
+            for (const centre of data) visibleCentres.set(centre.id, centre.name);
+            if (data.length < PAGE_SIZE) break;
+            if (offset + PAGE_SIZE >= MAX_ROWS) throw new Error('Too many visible work centres');
+          }
+          if (data.length < PAGE_SIZE) break;
+          if (offset + PAGE_SIZE >= MAX_ROWS) throw new Error('Too many visible records');
+        }
+      }
+    }
     const rows: {
       id: string; template_id: string; machine_id: string; schedule_version_id: string;
       occurrence_key: string; nominal_date: string; due_at: string; status: string;
       completed_at: string | null; completed_run_id: string | null;
       work_centre_id: string | null;
+      schedule_machine_id?: string;
     }[] = [];
+    const existingOccurrences = new Set<string>();
     for (let offset = 0; ; offset += PAGE_SIZE) {
-      const { data, error } = await admin.from('compliance_obligations')
-        .select('id,template_id,machine_id,schedule_version_id,occurrence_key,nominal_date,due_at,status,completed_at,completed_run_id,work_centre_id')
-        .gte('nominal_date', from).lte('nominal_date', to)
-        .order('nominal_date').order('id').range(offset, offset + PAGE_SIZE - 1);
+      let query = admin.from('compliance_obligations')
+        .select('id,template_id,machine_id,schedule_version_id,schedule_machine_id,occurrence_key,nominal_date,due_at,status,completed_at,completed_run_id,work_centre_id');
+      query = maintenance
+        ? query.or(`status.eq.outstanding,and(nominal_date.gte.${from},nominal_date.lte.${to})`)
+        : query.gte('nominal_date', from).lte('nominal_date', to);
+      const { data, error } = await query.order('nominal_date').order('id').range(offset, offset + PAGE_SIZE - 1);
       if (error) throw error;
-      rows.push(...data);
+      if (maintenance) {
+        for (const row of data) {
+          if (row.nominal_date >= from && row.nominal_date <= to) {
+            existingOccurrences.add(`${row.schedule_machine_id}:${row.nominal_date}`);
+          }
+        }
+      }
+      rows.push(...(maintenance
+        ? data.filter(row => visibleMachines.has(row.machine_id) && visibleTemplates.has(row.template_id) &&
+          (!row.work_centre_id || visibleCentres.has(row.work_centre_id)))
+        : data));
       if (data.length < PAGE_SIZE) break;
-      if (rows.length >= MAX_ROWS) {
+      if (offset + PAGE_SIZE >= MAX_ROWS) {
         return NextResponse.json({ error: 'Result exceeds reporting limit. Choose a narrower date range.' }, { status: 503 });
       }
     }
@@ -57,6 +108,9 @@ export async function GET(request: Request) {
     const templates = new Map<string, string>();
     const schedules = new Map<string, string>();
     const centres = new Map<string, string>();
+    if (maintenance) {
+      for (const [id, name] of visibleCentres) centres.set(id, name);
+    }
     const started = new Set<string>();
 
     for (let i = 0; i < Math.max(machineIds.length, templateIds.length, scheduleIds.length); i += 200) {
@@ -81,7 +135,7 @@ export async function GET(request: Request) {
     }
     const centreIds = [...new Set(rows.flatMap((row) =>
       row.work_centre_id ? [row.work_centre_id] : []))];
-    for (let i = 0; i < centreIds.length; i += 200) {
+    for (let i = 0; !maintenance && i < centreIds.length; i += 200) {
       const { data, error } = await admin.from('work_centres').select('id,name').in('id', centreIds.slice(i, i + 200));
       if (error) throw error;
       for (const centre of data) centres.set(centre.id, centre.name);
@@ -115,7 +169,61 @@ export async function GET(request: Request) {
         started: started.has(row.id),
       };
     });
-    return NextResponse.json({ rows: enriched }, { headers: { 'Cache-Control': 'no-store' } });
+    const projections: { id: string; nominal_date: string; machine_id: string; machine_name: string; template_id: string; template_name: string; work_centre_id: string | null; work_centre_name: string; frequency: string }[] = [];
+    let projectionsUnavailable = false;
+    if (maintenance) try {
+      const weekly: { assignment: { id: string; machine_id: string; effective_from: string; effective_until: string | null }; schedule: { template_id: string; frequency: string; schedule_mode: string; anchor_date: string; effective_from: string; effective_until: string | null } }[] = [];
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const { data, error } = await admin.from('compliance_schedule_machines')
+          .select('id,machine_id,effective_from,effective_until,compliance_schedule_versions!inner(template_id,frequency,schedule_mode,anchor_date,effective_from,effective_until,operating_weekdays)')
+          .order('id').range(offset, offset + PAGE_SIZE - 1).overrideTypes<ScheduleAssignment[], { merge: false }>();
+        if (error) throw error;
+        for (const assignment of data) {
+          const schedule = assignment.compliance_schedule_versions;
+          const machine = visibleMachines.get(assignment.machine_id);
+          const template = visibleTemplates.get(schedule.template_id);
+          if (!machine || !template) continue;
+          if (schedule.frequency === 'weekly' && schedule.schedule_mode === 'previous_completion') weekly.push({ assignment, schedule });
+          for (const date of projectDailyDates(schedule, assignment, from, to, existingOccurrences)) {
+            const centre = template.work_centre_id && template.work_centre_id === machine.work_centre_id ? template.work_centre_id : null;
+            if (centre && !visibleCentres.has(centre)) continue;
+            projections.push({ id: `${assignment.id}:${date}`, nominal_date: date, machine_id: assignment.machine_id,
+              machine_name: machine.name, template_id: schedule.template_id, template_name: template.name,
+              work_centre_id: centre, work_centre_name: centre ? centres.get(centre) ?? 'Unknown' : 'Unknown', frequency: 'daily' });
+          }
+        }
+        if (data.length < PAGE_SIZE) break;
+        if (offset + PAGE_SIZE >= MAX_ROWS) throw new Error('Too many schedule assignments');
+      }
+      const existingAssignments = new Set<string>();
+      for (let index = 0; index < weekly.length; index += 200) {
+        const ids = weekly.slice(index, index + 200).map(item => item.assignment.id);
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+          const { data, error } = await admin.from('compliance_obligations').select('id,schedule_machine_id')
+            .in('schedule_machine_id', ids).order('id').range(offset, offset + PAGE_SIZE - 1);
+          if (error) throw error;
+          for (const row of data) existingAssignments.add(row.schedule_machine_id);
+          if (data.length < PAGE_SIZE) break;
+          if (offset + PAGE_SIZE >= MAX_ROWS) throw new Error('Too many weekly obligations');
+        }
+      }
+      for (const { assignment, schedule } of weekly) {
+        const date = projectInitialWeeklyDate(schedule, assignment, from, to, existingAssignments);
+        if (!date) continue;
+        const machine = visibleMachines.get(assignment.machine_id)!;
+        const template = visibleTemplates.get(schedule.template_id)!;
+        const centre = template.work_centre_id && template.work_centre_id === machine.work_centre_id ? template.work_centre_id : null;
+        if (centre && !visibleCentres.has(centre)) continue;
+        projections.push({ id: `${assignment.id}:${date}`, nominal_date: date, machine_id: assignment.machine_id,
+          machine_name: machine.name, template_id: schedule.template_id, template_name: template.name,
+          work_centre_id: centre, work_centre_name: centre ? centres.get(centre) ?? 'Unknown' : 'Unknown', frequency: 'weekly' });
+      }
+    } catch (error) {
+      console.error('Unable to calculate maintenance schedule estimates:', error);
+      projections.length = 0;
+      projectionsUnavailable = true;
+    }
+    return NextResponse.json({ rows: enriched, ...(maintenance ? { projections, projectionsUnavailable } : {}) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Unable to load compliance dashboard:', error);
     return NextResponse.json({ error: 'Unable to load compliance data. Contact an administrator.' }, { status: 500 });
