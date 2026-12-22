@@ -17,6 +17,6 @@ jobs:
       - run: npm ci
       - run: npm run test:compliance
       - run: npm run test:stage2
-      - run: node --test tests/management-dashboard.test.mjs tests/work-centre-delete.test.mjs
+      - run: node --test tests/checklist-start-navigation.test.mjs tests/management-dashboard.test.mjs tests/work-centre-delete.test.mjs
       - run: bash supabase/tests/run-work-centre-test.sh
       - run: npm run build

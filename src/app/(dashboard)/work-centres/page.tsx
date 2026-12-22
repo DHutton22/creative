@@ -5,6 +5,8 @@ import type { Machine, MachineStatus } from "@/types/database";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
 import { availableWorkCentre, matchesSearch } from "@/lib/checklist/browse";
+import { isMaintenanceCentre } from "@/lib/checklist/start";
+import { ChecklistStart } from "@/components/checklist-start";
 
 interface WorkCentre {
   id: string;
@@ -137,6 +139,7 @@ export default function WorkCentresPage() {
   };
 
   const selectedWC = workCentres.find(wc => wc.id === selectedWorkCentre);
+  const maintenanceSelected = isMaintenanceCentre(selectedWC?.name);
   const selectedMachines = selectedWorkCentre
     ? getMachinesForWorkCentre(selectedWorkCentre).filter((machine) =>
         matchesSearch(machineSearch, machine.name, machine.manufacturer, machine.model))
@@ -158,7 +161,7 @@ export default function WorkCentresPage() {
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto' }}>
       {/* Welcome Header */}
-      <div 
+      {!maintenanceSelected && <div
         style={{ 
           textAlign: 'center', 
           marginBottom: '40px',
@@ -190,9 +193,9 @@ export default function WorkCentresPage() {
         }}>
           Select your work centre to see available machines and checklists
         </p>
-      </div>
+      </div>}
 
-      <label style={{ display: "block", marginBottom: "20px", fontWeight: 600, color: "#374151" }}>
+      {!maintenanceSelected && <label style={{ display: "block", marginBottom: "20px", fontWeight: 600, color: "#374151" }}>
         Search equipment {selectedWorkCentre ? "in this work centre" : "across all work centres"}
         <input
           type="search"
@@ -201,7 +204,7 @@ export default function WorkCentresPage() {
           placeholder="Machine name, manufacturer or model"
           style={{ display: "block", width: "100%", marginTop: 6, padding: 12, border: "1px solid #cbd5e1", borderRadius: 10 }}
         />
-      </label>
+      </label>}
       {!isLoading && !error && !selectedWorkCentre && machineSearch.trim() !== "" && (
         <div style={{ marginBottom: 24 }}>
           <h2 style={{ fontSize: 18, marginBottom: 10 }}>Equipment results</h2>
@@ -455,6 +458,8 @@ export default function WorkCentresPage() {
             </div>
           )}
         </>
+      ) : maintenanceSelected ? (
+        <ChecklistStart onChangeWorkCentre={() => { setSelectedWorkCentre(null); setMachineSearch(""); }} />
       ) : (
         /* Machine Selection for Selected Work Centre */
         <div style={{ animation: 'fadeInUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }}>
