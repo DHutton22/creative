@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/auth-context";
 import Link from "next/link";
 import type { ChecklistFrequency } from "@/types/database";
 import { compatibleMachines } from "@/lib/checklist/start";
+import { matchesSearch } from "@/lib/checklist/browse";
 
 interface Machine {
   id: string;
@@ -72,8 +73,9 @@ const checklistTypeConfig: Record<string, { icon: string; color: string; bg: str
   quality: { icon: "✅", color: "#0891b2", bg: "#cffafe", label: "Quality Check" },
 };
 
-export function ChecklistStart({ preselectedMachineId = "", onChangeWorkCentre }: {
+export function ChecklistStart({ preselectedMachineId = "", preselectedTemplateId = "", onChangeWorkCentre }: {
   preselectedMachineId?: string;
+  preselectedTemplateId?: string;
   onChangeWorkCentre?: () => void;
 }) {
   const router = useRouter();
@@ -84,6 +86,7 @@ export function ChecklistStart({ preselectedMachineId = "", onChangeWorkCentre }
   const [templates, setTemplates] = useState<ChecklistTemplate[]>([]);
   const [folders, setFolders] = useState<ChecklistFolder[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [checklistSearch, setChecklistSearch] = useState("");
   const [selectedMachineId, setSelectedMachineId] = useState(preselectedMachineId || "");
   const [selectedTemplate, setSelectedTemplate] = useState<ChecklistTemplate | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -129,12 +132,15 @@ export function ChecklistStart({ preselectedMachineId = "", onChangeWorkCentre }
         (!t.work_centre_id || t.work_centre_id === selectedMachine?.work_centre_id))
     : templates;
 
-  const availableTemplates = selectedFolderId
+  const folderTemplates = selectedFolderId
     ? machineTemplates.filter((template) =>
         selectedFolderId === "__unfiled"
           ? template.folder_id == null
           : template.folder_id === selectedFolderId)
     : machineTemplates;
+  const availableTemplates = folderTemplates.filter(template =>
+    (!preselectedTemplateId || template.id === preselectedTemplateId) &&
+    matchesSearch(checklistSearch, template.name, template.type));
 
   const childFolders = folders.filter((folder) =>
     selectedFolderId === null
@@ -576,6 +582,13 @@ export function ChecklistStart({ preselectedMachineId = "", onChangeWorkCentre }
         </div>
       )}
 
+      {folderFirst && (
+        <label style={{ display: 'block', marginBottom: 20, fontWeight: 600, color: '#374151' }}>
+          Search checklists in {selectedFolderId ? 'this folder' : 'all folders'}
+          <input type="search" value={checklistSearch} onChange={(event) => setChecklistSearch(event.target.value)}
+            placeholder="Checklist name or type" style={{ display: 'block', width: '100%', minHeight: 44, marginTop: 6, padding: 12, border: '1px solid #cbd5e1', borderRadius: 10 }} />
+        </label>
+      )}
       <div style={{ marginBottom: '20px' }}>
         <h3 style={{
           fontFamily: 'var(--font-display, "DM Sans", sans-serif)',
@@ -625,7 +638,7 @@ export function ChecklistStart({ preselectedMachineId = "", onChangeWorkCentre }
             No checklists available
           </h3>
           <p style={{ color: '#6b7280', fontSize: '14px' }}>
-            {folderFirst ? "No checklists in this folder." : "Ask your supervisor to create checklist templates for this machine"}
+            {folderFirst ? "No matching checklists in this folder." : "Ask your supervisor to create checklist templates for this machine"}
           </p>
         </div>
       ) : (
