@@ -21,6 +21,13 @@ interface ChecklistTemplate {
   machine_id: string | null;
   work_centre_id: string | null;
   frequency: ChecklistFrequency | null;
+  folder_id: string | null;
+}
+
+interface ChecklistFolder {
+  id: string;
+  name: string;
+  parent_id: string | null;
 }
 
 const BRAND_BLUE = '#0057A8';
@@ -73,6 +80,8 @@ function NewChecklistContent() {
 
   const [machines, setMachines] = useState<Machine[]>([]);
   const [templates, setTemplates] = useState<ChecklistTemplate[]>([]);
+  const [folders, setFolders] = useState<ChecklistFolder[]>([]);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [selectedMachineId, setSelectedMachineId] = useState(preselectedMachineId || "");
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState<string | null>(null); // track which template is being submitted
@@ -99,9 +108,10 @@ function NewChecklistContent() {
 
       if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
 
-      const { machines: machineData, templates: templateData } = await res.json();
+      const { machines: machineData, templates: templateData, folders: folderData } = await res.json();
       setMachines(machineData || []);
       setTemplates(templateData || []);
+      setFolders(folderData || []);
     } catch (err) {
       console.error("Error loading checklist data:", err);
       setLoadFailed(true);
@@ -111,10 +121,22 @@ function NewChecklistContent() {
   };
 
   const selectedMachine = machines.find(m => m.id === selectedMachineId);
-  const availableTemplates = selectedMachineId
+  const machineTemplates = selectedMachineId
     ? templates.filter(t => (!t.machine_id || t.machine_id === selectedMachineId) &&
         (!t.work_centre_id || t.work_centre_id === selectedMachine?.work_centre_id))
     : templates;
+
+  const availableTemplates = selectedFolderId
+    ? machineTemplates.filter((template) =>
+        selectedFolderId === "__unfiled"
+          ? template.folder_id == null
+          : template.folder_id === selectedFolderId)
+    : machineTemplates;
+
+  const childFolders = folders.filter((folder) =>
+    selectedFolderId === null
+      ? folder.parent_id === null
+      : folder.parent_id === selectedFolderId);
 
   // Generate job number based on machine, date, and sequence
   const generateJobNumber = (machineName: string) => {
@@ -324,6 +346,7 @@ function NewChecklistContent() {
         <div style={{ marginTop: '24px', textAlign: 'center' }}>
           <Link
             href="/work-centres"
+            onClick={() => setSelectedFolderId(null)}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -417,6 +440,91 @@ function NewChecklistContent() {
       </div>
 
       {/* What do you need to do? */}
+      {folders.length > 0 && (
+        <div
+          style={{
+            marginBottom: "20px",
+            padding: "14px",
+            background: "white",
+            border: "1px solid #e2e8f0",
+            borderRadius: "14px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            {selectedFolderId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId);
+                  setSelectedFolderId(selectedFolder?.parent_id ?? null);
+                }}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  background: "white",
+                  color: "#475569",
+                  borderRadius: "8px",
+                  padding: "8px 10px",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                }}
+              >
+                ← Back
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedFolderId(null)}
+              style={{
+                border: selectedFolderId === null ? "1px solid #0057a8" : "1px solid #cbd5e1",
+                background: selectedFolderId === null ? "#eff6ff" : "white",
+                color: selectedFolderId === null ? "#0057a8" : "#475569",
+                borderRadius: "8px",
+                padding: "8px 12px",
+                cursor: "pointer",
+                fontWeight: 700,
+              }}
+            >
+              All checklists
+            </button>
+            {childFolders.map((folder) => (
+              <button
+                key={folder.id}
+                type="button"
+                onClick={() => setSelectedFolderId(folder.id)}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  background: "white",
+                  color: "#475569",
+                  borderRadius: "8px",
+                  padding: "8px 12px",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                }}
+              >
+                📁 {folder.name}
+              </button>
+            ))}
+            {selectedFolderId !== "__unfiled" && (
+              <button
+                type="button"
+                onClick={() => setSelectedFolderId("__unfiled")}
+                style={{
+                  border: "1px solid #cbd5e1",
+                  background: "white",
+                  color: "#475569",
+                  borderRadius: "8px",
+                  padding: "8px 12px",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                }}
+              >
+                Unfiled
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div style={{ marginBottom: '20px' }}>
         <h3 style={{ 
           fontFamily: 'var(--font-display, "DM Sans", sans-serif)',
